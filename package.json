@@ -1,0 +1,12 @@
+{
+  "name": "dvla-it-cluster",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DVLA IT Cluster Suite (Next.js Portal, Consumables Management, Hardware Asset Management)",
+  "scripts": {
+    "dev": "npm --prefix portal run dev",
+    "portal": "npm --prefix portal run dev",
+    "build:portal": "npm --prefix portal run build",
+    "start:portal": "npm --prefix portal run start"
+  }
+}

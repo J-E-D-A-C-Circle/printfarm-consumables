@@ -1,0 +1,94 @@
+# ============================================================
+# DVLA IT Helpdesk & Ticketing System — Hardened Docker Stack
+# ============================================================
+services:
+  helpdesk-mysql:
+    image: mysql:8.0
+    container_name: dvla-helpdesk-mysql
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${DB_NAME:-dvla_helpdesk}
+      MYSQL_USER: ${DB_USER:-dvla_helpdesk_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=caching_sha2_password
+      - --local-infile=0
+    volumes:
+      - helpdesk_mysql_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    networks:
+      dvla_helpdesk_internal:
+        aliases:
+          - mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u\"$$MYSQL_USER\" -p\"$$MYSQL_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 90s
+
+  helpdesk-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dvla-helpdesk-app
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      helpdesk-mysql:
+        condition: service_healthy
+    expose:
+      - "3000"
+    environment:
+      NODE_ENV: production
+      DB_DRIVER: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-dvla_helpdesk}
+      DB_USER: ${DB_USER:-dvla_helpdesk_user}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set a strong 32+ char JWT_SECRET in .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:4003}
+      NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-DVLA IT Helpdesk}
+      NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES: ${NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES:-15}
+    networks:
+      - dvla_helpdesk_internal
+      - dvla-it-net
+
+  helpdesk-phpmyadmin:
+    image: phpmyadmin:5.2-apache
+    container_name: dvla-helpdesk-pma
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      helpdesk-mysql:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${PMA_PORT:-8086}:80"
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      PMA_ARBITRARY: 0
+      UPLOAD_LIMIT: 20M
+      MEMORY_LIMIT: 256M
+    networks:
+      - dvla_helpdesk_internal
+
+volumes:
+  helpdesk_mysql_data:
+    name: dvla_helpdesk_mysql_data
+
+networks:
+  dvla_helpdesk_internal:
+    driver: bridge
+  dvla-it-net:
+    name: dvla-it-net
+    driver: bridge

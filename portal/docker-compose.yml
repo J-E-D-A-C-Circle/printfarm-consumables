@@ -1,0 +1,16 @@
+services:
+  portal:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dvla-it-portal
+    restart: unless-stopped
+    expose:
+      - "3000"
+    networks:
+      - dvla-it-net
+
+networks:
+  dvla-it-net:
+    name: dvla-it-net
+    driver: bridge

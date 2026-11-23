@@ -1,0 +1,41 @@
+# Git & version control
+.git
+.gitignore
+.gitattributes
+
+# Dependencies & build artifacts
+**/node_modules
+**/.next
+**/out
+**/build
+**/dist
+**/coverage
+**/*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.*
+!**/.env.example
+
+# Local databases & uploads
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/public/uploads/*
+!**/public/uploads/.gitkeep
+
+# Logs, caches & OS noise
+**/*.log
+npm-debug.log*
+**/__pycache__
+.DS_Store
+Thumbs.db
+.vscode
+.idea
+
+# Documentation & local scripts
+*.bat
+*.md
+**/*.pdf
+**/*.docx
+**/*.xlsx

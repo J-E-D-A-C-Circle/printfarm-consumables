@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Service Offline — DVLA IT Cluster</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-top: 5px solid #004D2C;
+      border-radius: 18px;
+      max-width: 460px;
+      width: 100%;
+      padding: 36px 28px;
+      text-align: center;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+    }
+    .badge {
+      display: inline-block;
+      background: #fef2f2;
+      color: #dc2626;
+      border: 1px solid #fecaca;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 20px; font-weight: 700; color: #0f172a; margin-bottom: 8px; }
+    p { font-size: 14px; color: #64748b; line-height: 1.55; margin-bottom: 24px; }
+    .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-block;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .btn-primary { background: #004D2C; color: #fff; }
+    .btn-primary:hover { background: #006B3F; }
+    .btn-outline { background: #fff; color: #334155; border-color: #cbd5e1; }
+    .btn-outline:hover { background: #f1f5f9; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">Service Currently Offline</div>
+    <h1>This DVLA System Is Stopped or Starting</h1>
+    <p>The requested application is not currently running. If it was just started, wait a few seconds and retry, or return to the DVLA IT Cluster Portal.</p>
+    <div class="actions">
+      <a class="btn btn-primary" id="portalLink" href="http://localhost">Return to Portal</a>
+      <button class="btn btn-outline" onclick="window.location.reload()">Retry Now</button>
+    </div>
+  </div>
+  <script>
+    document.getElementById("portalLink").href = window.location.protocol + "//" + window.location.hostname;
+  </script>
+</body>
+</html>

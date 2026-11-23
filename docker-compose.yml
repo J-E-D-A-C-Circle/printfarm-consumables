@@ -1,0 +1,8 @@
+include:
+  - path: nginx/docker-compose.yml
+  - path: portal/docker-compose.yml
+  - path: consumable/docker-compose.yml
+  - path: dvla-hardware/docker-compose.yml
+    env_file: dvla-hardware/.env
+  - path: dvla-helpdesk/docker-compose.yml
+    env_file: dvla-helpdesk/.env
