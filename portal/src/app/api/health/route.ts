@@ -23,10 +23,11 @@ export async function GET() {
     return { online: false, latency: 0 };
   };
 
-  const [consumable, hardware, helpdesk, processState] = await Promise.all([
+  const [consumable, hardware, helpdesk, production, processState] = await Promise.all([
     checkService(["http://dvla_app:3000", "http://127.0.0.1:4001", "http://localhost:4001"]),
     checkService(["http://dvla-hardware-app:3000", "http://127.0.0.1:4002", "http://localhost:4002"]),
     checkService(["http://dvla-helpdesk-app:3000", "http://127.0.0.1:4003", "http://localhost:4003"]),
+    checkService(["http://dvla-production-app:3000", "http://127.0.0.1:4005", "http://localhost:4005"]),
     getServicesState(),
   ]);
 
@@ -34,10 +35,12 @@ export async function GET() {
     consumable: consumable.online,
     hardware: hardware.online,
     helpdesk: helpdesk.online,
+    production: production.online,
     details: {
       consumable,
       hardware,
       helpdesk,
+      production,
     },
     localControlAvailable: processState.localControlAvailable,
     processes: processState.services,

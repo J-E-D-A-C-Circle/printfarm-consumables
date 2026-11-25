@@ -3,7 +3,7 @@ import net from "node:net";
 import path from "node:path";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 
-export type ServiceId = "consumable" | "hardware" | "helpdesk";
+export type ServiceId = "consumable" | "hardware" | "helpdesk" | "production";
 export type ServiceStatus = "stopped" | "starting" | "running" | "stopping" | "error";
 
 interface ServiceConfig {
@@ -54,6 +54,17 @@ const SERVICES: ServiceConfig[] = [
       APP_PORT: "4003",
       DB_DRIVER: "sqlite",
       NEXT_PUBLIC_APP_URL: "http://localhost:4003",
+    },
+  },
+  {
+    id: "production",
+    name: "DVLA License Card Production",
+    directory: "dvla-card-production",
+    port: 4005,
+    env: {
+      APP_PORT: "4005",
+      DB_DRIVER: "sqlite",
+      NEXT_PUBLIC_APP_URL: "http://localhost:4005",
     },
   },
 ];

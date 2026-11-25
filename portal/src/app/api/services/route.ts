@@ -22,10 +22,10 @@ export async function POST(req: NextRequest) {
     const mode = body?.mode === "start" ? "start" : "dev";
 
     const targets: ServiceId[] =
-      target === "all" ? ["consumable", "hardware", "helpdesk"] : [target];
+      target === "all" ? ["consumable", "hardware", "helpdesk", "production"] : [target];
 
     for (const t of targets) {
-      if (t !== "consumable" && t !== "hardware" && t !== "helpdesk") {
+      if (t !== "consumable" && t !== "hardware" && t !== "helpdesk" && t !== "production") {
         return NextResponse.json({ error: `Invalid target: ${t}` }, { status: 400 });
       }
     }

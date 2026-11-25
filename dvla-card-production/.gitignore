@@ -1,0 +1,17 @@
+/node_modules
+/.next/
+/out/
+/build/
+/coverage/
+.env
+.env.*
+!.env.example
+data/*.db
+data/*.db-shm
+data/*.db-wal
+*.tsbuildinfo
+next-env.d.ts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

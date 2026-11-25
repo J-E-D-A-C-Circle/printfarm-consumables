@@ -6,6 +6,7 @@ import {
   Package,
   Monitor,
   Headphones,
+  CreditCard,
   ArrowRight,
   Clock,
   RefreshCw,
@@ -15,7 +16,7 @@ import {
   Loader2,
 } from 'lucide-react';
 
-type ServiceId = 'consumable' | 'hardware' | 'helpdesk';
+type ServiceId = 'consumable' | 'hardware' | 'helpdesk' | 'production';
 type ProcessStatus = 'stopped' | 'starting' | 'running' | 'stopping' | 'error';
 
 interface ProcessInfo {
@@ -30,11 +31,13 @@ interface ServiceStatus {
   consumable: boolean | null;
   hardware: boolean | null;
   helpdesk: boolean | null;
+  production: boolean | null;
   localControlAvailable?: boolean;
   processes?: {
     consumable: ProcessInfo;
     hardware: ProcessInfo;
     helpdesk: ProcessInfo;
+    production: ProcessInfo;
   };
 }
 
@@ -43,6 +46,7 @@ export default function CentralPortal() {
     consumable: null,
     hardware: null,
     helpdesk: null,
+    production: null,
   });
   const [currentTime, setCurrentTime] = useState<string>('');
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -65,6 +69,7 @@ export default function CentralPortal() {
           consumable: data.consumable,
           hardware: data.hardware,
           helpdesk: data.helpdesk,
+          production: data.production,
           localControlAvailable: data.localControlAvailable,
           processes: data.processes,
         });
@@ -88,16 +93,18 @@ export default function CentralPortal() {
       }
     };
 
-    const [consumableOnline, hardwareOnline, helpdeskOnline] = await Promise.all([
+    const [consumableOnline, hardwareOnline, helpdeskOnline, productionOnline] = await Promise.all([
       checkClient(`http://${currentHost}:4001`),
       checkClient(`http://${currentHost}:4002`),
       checkClient(`http://${currentHost}:4003`),
+      checkClient(`http://${currentHost}:4005`),
     ]);
 
     setStatus({
       consumable: consumableOnline,
       hardware: hardwareOnline,
       helpdesk: helpdeskOnline,
+      production: productionOnline,
     });
     setIsRefreshing(false);
   }, []);
@@ -125,7 +132,11 @@ export default function CentralPortal() {
             ? 'all systems'
             : target === 'consumable'
               ? 'Consumables'
-              : 'Hardware Assets';
+              : target === 'hardware'
+                ? 'Hardware Assets'
+                : target === 'helpdesk'
+                  ? 'IT Helpdesk'
+                  : 'License Card Production';
         showFeedback(
           `${action === 'start' ? 'Starting' : action === 'stop' ? 'Stopped' : 'Restarting'} ${label}`
         );
@@ -202,11 +213,22 @@ export default function CentralPortal() {
         btnStyle: 'bg-teal-900 hover:bg-teal-800 text-white',
         icon: Headphones,
       },
+      {
+        id: 'production' as ServiceId,
+        code: 'LCP',
+        title: 'License Card Production',
+        description: 'Station card batches, confirmed prints, yields, and dispatch pickups.',
+        url: `http://${host}:4005`,
+        iconStyle: 'bg-emerald-950 text-[#EAB308]',
+        ringHover: 'hover:border-emerald-600/60 hover:shadow-emerald-950/10',
+        btnStyle: 'bg-emerald-900 hover:bg-emerald-800 text-white',
+        icon: CreditCard,
+      },
     ],
     [host]
   );
 
-  const onlineCount = [status.consumable, status.hardware, status.helpdesk].filter(Boolean).length;
+  const onlineCount = [status.consumable, status.hardware, status.helpdesk, status.production].filter(Boolean).length;
 
   return (
     <div className="min-h-[100dvh] lg:h-screen lg:overflow-hidden bg-[#f4f6f5] text-slate-900 flex flex-col relative">
@@ -241,14 +263,14 @@ export default function CentralPortal() {
           <div className="flex items-center gap-2 shrink-0">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 text-[11px] sm:text-xs font-semibold text-emerald-50">
               <span
-                className={`w-2 h-2 rounded-full ${onlineCount === 3
+                className={`w-2 h-2 rounded-full ${onlineCount === 4
                   ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
                   : onlineCount > 0
                     ? 'bg-amber-400'
                     : 'bg-slate-400'
                   }`}
               />
-              {onlineCount}/3 Online
+              {onlineCount}/4 Online
             </span>
 
             {currentTime && (
@@ -280,7 +302,7 @@ export default function CentralPortal() {
       </div>
 
       {/* CENTERED WORKSPACE CARDS */}
-      <main className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 w-full flex-1 flex flex-col justify-center">
+      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 w-full flex-1 flex flex-col justify-center">
         {status.localControlAvailable && (
           <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2 mb-5">
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -318,7 +340,7 @@ export default function CentralPortal() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
           {modules.map((mod) => {
             const IconComponent = mod.icon;
             const isOnline = status[mod.id] === true;

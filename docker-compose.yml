@@ -6,3 +6,5 @@ include:
     env_file: dvla-hardware/.env
   - path: dvla-helpdesk/docker-compose.yml
     env_file: dvla-helpdesk/.env
+  - path: dvla-card-production/docker-compose.yml
+    env_file: dvla-card-production/.env
