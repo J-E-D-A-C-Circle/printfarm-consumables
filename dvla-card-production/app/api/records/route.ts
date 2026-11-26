@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { execute, query } from "@/lib/db";
 import { getSessionFromRequest, hasMinRole } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
-import { normalizeServiceType, normalizeStationName, parseCardCount } from "@/lib/constants";
+import { normalizeOfficerName, normalizeServiceType, normalizeStationName, parseCardCount } from "@/lib/constants";
 
 export interface ProductionRecordRow {
   id: number;
@@ -151,7 +151,7 @@ export async function POST(req: NextRequest) {
   const preparedRecords = parseCardCount(body.prepared_records);
   const confirmedPrints = parseCardCount(body.confirmed_prints);
   const nonConforming = parseCardCount(body.non_conforming_cards);
-  const officer = String(body.production_officer || session.name).trim();
+  const officer = normalizeOfficerName(body.production_officer || session.name);
   const comment = String(body.comment || "").trim();
   const extraComments = String(body.extra_comments || "").trim();
   const pickupName = String(body.pickup_name || "").trim();

@@ -80,9 +80,11 @@ export async function GET(req: NextRequest) {
   `);
 
   const recentRecords = await query(`
-    SELECT * FROM production_records
+    SELECT id, station_name, service_type, date_range, cards_exported, prepared_records,
+           confirmed_prints, non_conforming_cards, production_officer,
+           date_brought, pickup_name, pickup_date
+    FROM production_records
     ORDER BY COALESCE(date_brought, '0000-00-00') DESC, id DESC
-    LIMIT 10
   `);
 
   const prep = Number(kpi?.total_prepared || 0);

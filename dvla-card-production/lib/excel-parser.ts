@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 import {
   excelSerialToIsoDate,
   extractLatestDateFromRange,
+  normalizeOfficerName,
   normalizeServiceType,
   normalizeStationName,
   parseCardCount,
@@ -201,7 +202,7 @@ export function parseProductionWorkbook(buffer: Buffer | ArrayBuffer): {
         prepared_records: preparedRecords,
         confirmed_prints: confirmedPrints,
         non_conforming_cards: nonConforming,
-        production_officer: officer || "Unassigned",
+        production_officer: normalizeOfficerName(officer),
         comment: cleanText(row[colMap.comment]),
         extra_comments: cleanText(row[colMap.extraComments]),
         pickup_name: pickupName,

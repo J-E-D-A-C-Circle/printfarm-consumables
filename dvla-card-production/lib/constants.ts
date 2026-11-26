@@ -146,6 +146,45 @@ const STATION_ALIAS_MAP: Record<string, string> = {
 
 export const CANONICAL_STATIONS = Array.from(new Set(Object.values(STATION_ALIAS_MAP))).sort();
 
+const OFFICER_ALIAS_MAP: Record<string, string> = {
+  "alfred owusu": "Alfred Owusu",
+  "bright gyabaah": "Bright Gyabaah",
+  "bright gyabach": "Bright Gyabaah",
+  "brightgyabaah": "Bright Gyabaah",
+  "george adjei tetteh": "George Adjei Tetteh",
+  "isaac adjetey sowah": "Isaac Adjetey Sowah",
+  "isaac adjetey sower": "Isaac Adjetey Sowah",
+  "issac adjetey sowah": "Isaac Adjetey Sowah",
+  "nana k. gyampong": "Nana Kwame Gyapong",
+  "nana kwame": "Nana Kwame Gyapong",
+  "nana kwame gyapong": "Nana Kwame Gyapong",
+  "nana. k.gyapong": "Nana Kwame Gyapong",
+  "nana k. gyapong": "Nana Kwame Gyapong",
+  "thomas manu gyan": "Thomas Manu Gyan",
+  "thomas menu gyan": "Thomas Manu Gyan",
+  "thomas manu": "Thomas Manu Owusu",
+  "thomas manu owusu": "Thomas Manu Owusu",
+  "thomas owusu": "Thomas Manu Owusu",
+  "thomas owusu manu": "Thomas Manu Owusu",
+};
+
+export const CANONICAL_OFFICERS = Array.from(new Set(Object.values(OFFICER_ALIAS_MAP))).sort();
+
+export function normalizeOfficerName(raw: unknown): string {
+  const cleaned = String(raw ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "Unassigned";
+  const key = cleaned.toLowerCase();
+  if (key === "unassigned" || key === "none" || key === "null" || key === "-") return "Unassigned";
+  if (OFFICER_ALIAS_MAP[key]) return OFFICER_ALIAS_MAP[key];
+  // Title case fallback
+  return cleaned
+    .split(" ")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
+}
+
 export function normalizeStationName(raw: unknown): string {
   const cleaned = String(raw ?? "")
     .replace(/\s+/g, " ")

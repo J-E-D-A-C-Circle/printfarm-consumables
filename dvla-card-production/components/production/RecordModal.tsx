@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X, Save, Loader2, AlertTriangle } from "lucide-react";
 import { CANONICAL_STATIONS, SERVICE_TYPES } from "@/lib/constants";
+import { ShadcnSelect } from "@/components/ui/ShadcnSelect";
 
 export interface ProductionRecordInput {
   id?: number;
@@ -56,6 +57,27 @@ export function RecordModal({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [stationOptions, setStationOptions] = useState<string[]>([...CANONICAL_STATIONS]);
+  const [serviceOptions, setServiceOptions] = useState<string[]>([...SERVICE_TYPES]);
+  const [officerOptions, setOfficerOptions] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetch("/api/cms")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        if (Array.isArray(d.stations) && d.stations.length > 0) {
+          setStationOptions(d.stations.map((s: { station_name: string }) => s.station_name));
+        }
+        if (Array.isArray(d.serviceTypes) && d.serviceTypes.length > 0) {
+          setServiceOptions(d.serviceTypes.map((st: { name: string }) => st.name));
+        }
+        if (Array.isArray(d.officers) && d.officers.length > 0) {
+          setOfficerOptions(d.officers.map((o: { name: string }) => o.name));
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [duplicateMatch, setDuplicateMatch] = useState<{
     id: number;
     station_name: string;
@@ -170,36 +192,28 @@ export function RecordModal({
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Station *
               </label>
-              <input
-                list="dvla-stations-list"
-                required
+              <ShadcnSelect
                 value={form.station_name}
-                onChange={(e) => setForm({ ...form, station_name: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#004D2C]/20 focus:border-[#004D2C] outline-none"
-                placeholder="Select or type station"
+                onChange={(val) => setForm({ ...form, station_name: val })}
+                options={stationOptions}
+                placeholder="Select station..."
+                searchPlaceholder="Search station..."
+                searchable
+                allowCustom
               />
-              <datalist id="dvla-stations-list">
-                {CANONICAL_STATIONS.map((s) => (
-                  <option key={s} value={s} />
-                ))}
-              </datalist>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Service Type *
               </label>
-              <select
+              <ShadcnSelect
                 value={form.service_type}
-                onChange={(e) => setForm({ ...form, service_type: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#004D2C]/20 focus:border-[#004D2C] outline-none bg-white"
-              >
-                {SERVICE_TYPES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setForm({ ...form, service_type: val })}
+                options={serviceOptions}
+                placeholder="Select service type..."
+                searchable={false}
+              />
             </div>
 
             <div>
@@ -284,12 +298,14 @@ export function RecordModal({
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Production Officer
               </label>
-              <input
-                type="text"
+              <ShadcnSelect
                 value={form.production_officer}
-                onChange={(e) => setForm({ ...form, production_officer: e.target.value })}
-                placeholder="e.g. George Adjei Tetteh"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl outline-none focus:border-[#004D2C]"
+                onChange={(val) => setForm({ ...form, production_officer: val })}
+                options={officerOptions}
+                placeholder="Select production officer..."
+                searchPlaceholder="Search officer..."
+                searchable
+                allowCustom
               />
             </div>
             <div>

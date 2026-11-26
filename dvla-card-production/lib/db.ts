@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { hashPassword } from "./passwords";
-import { CANONICAL_STATIONS, SERVICE_TYPES, normalizeStationName } from "./constants";
+import { CANONICAL_STATIONS, SERVICE_TYPES, normalizeOfficerName, normalizeStationName } from "./constants";
 import type { ParsedProductionRecord } from "./excel-parser";
 import seedRecordsRaw from "./seed-records.json";
 
@@ -204,6 +204,41 @@ async function seedInitialData(
     if (canonical && canonical !== row.name) {
       await runExec(`DELETE FROM stations WHERE name = ?`, [row.name]).catch(() => {});
       await runExec(`INSERT INTO stations (name, region) VALUES (?, 'Ghana')`, [canonical]).catch(() => {});
+    }
+  }
+
+  // Always auto-merge any duplicate production officer names in existing databases
+  const distinctOfficers = await runQuery<{ production_officer: string }>(
+    `SELECT DISTINCT production_officer FROM production_records WHERE production_officer IS NOT NULL AND production_officer != ''`
+  );
+  for (const row of distinctOfficers) {
+    const raw = row.production_officer;
+    const canonical = normalizeOfficerName(raw);
+    if (canonical && canonical !== raw) {
+      await runExec(
+        `UPDATE production_records SET production_officer = ? WHERE production_officer = ?`,
+        [canonical, raw]
+      ).catch(() => {});
+      await runExec(`DELETE FROM production_officers WHERE name = ?`, [raw]).catch(() => {});
+      if (canonical !== "Unassigned") {
+        await runExec(
+          `INSERT INTO production_officers (name, station_name, is_active) VALUES (?, 'Headquarters', 1)`,
+          [canonical]
+        ).catch(() => {});
+      }
+    }
+  }
+  const officerTableRows = await runQuery<{ name: string }>(`SELECT name FROM production_officers`);
+  for (const row of officerTableRows) {
+    const canonical = normalizeOfficerName(row.name);
+    if (canonical && canonical !== row.name) {
+      await runExec(`DELETE FROM production_officers WHERE name = ?`, [row.name]).catch(() => {});
+      if (canonical !== "Unassigned") {
+        await runExec(
+          `INSERT INTO production_officers (name, station_name, is_active) VALUES (?, 'Headquarters', 1)`,
+          [canonical]
+        ).catch(() => {});
+      }
     }
   }
 }

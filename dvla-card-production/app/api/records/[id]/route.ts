@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { execute, query } from "@/lib/db";
 import { getSessionFromRequest, hasMinRole } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
-import { normalizeServiceType, normalizeStationName, parseCardCount } from "@/lib/constants";
+import { normalizeOfficerName, normalizeServiceType, normalizeStationName, parseCardCount } from "@/lib/constants";
 
 export async function GET(
   req: NextRequest,
@@ -45,7 +45,7 @@ export async function PATCH(
   const preparedRecords = body.prepared_records !== undefined ? parseCardCount(body.prepared_records) : Number(cur.prepared_records || 0);
   const confirmedPrints = body.confirmed_prints !== undefined ? parseCardCount(body.confirmed_prints) : Number(cur.confirmed_prints || 0);
   const nonConforming = body.non_conforming_cards !== undefined ? parseCardCount(body.non_conforming_cards) : Number(cur.non_conforming_cards || 0);
-  const officer = body.production_officer !== undefined ? String(body.production_officer).trim() : String(cur.production_officer || "");
+  const officer = body.production_officer !== undefined ? normalizeOfficerName(body.production_officer) : String(cur.production_officer || "");
   const comment = body.comment !== undefined ? String(body.comment).trim() : String(cur.comment || "");
   const extraComments = body.extra_comments !== undefined ? String(body.extra_comments).trim() : String(cur.extra_comments || "");
   const pickupName = body.pickup_name !== undefined ? String(body.pickup_name).trim() : String(cur.pickup_name || "");

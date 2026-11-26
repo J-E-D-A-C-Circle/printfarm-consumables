@@ -57,6 +57,8 @@ export default function CmsPage() {
   // Officer form
   const [newOfficer, setNewOfficer] = useState("");
   const [newOfficerStation, setNewOfficerStation] = useState("Headquarters");
+  const [mergeOfficerFrom, setMergeOfficerFrom] = useState("");
+  const [mergeOfficerTo, setMergeOfficerTo] = useState("");
 
   const showToast = (msg: string) => {
     setError("");
@@ -418,38 +420,100 @@ export default function CmsPage() {
         {/* TAB 3: PRODUCTION OFFICERS */}
         {tab === "officers" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const ok = await callCms(
-                  { action: "add_officer", name: newOfficer, station_name: newOfficerStation },
-                  `Added officer "${newOfficer}"`
-                );
-                if (ok) setNewOfficer("");
-              }}
-              className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3 h-fit"
-            >
-              <h2 className="text-sm font-bold text-slate-900">Add Production Officer</h2>
-              <input
-                required
-                value={newOfficer}
-                onChange={(e) => setNewOfficer(e.target.value)}
-                placeholder="Officer Full Name"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
-              />
-              <input
-                value={newOfficerStation}
-                onChange={(e) => setNewOfficerStation(e.target.value)}
-                placeholder="Primary Station"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
-              />
-              <button
-                type="submit"
-                className="w-full py-2.5 bg-[#004D2C] hover:bg-[#006B3F] text-white text-xs font-semibold rounded-xl"
+            <div className="space-y-5">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!mergeOfficerFrom || !mergeOfficerTo || mergeOfficerFrom === mergeOfficerTo) {
+                    setError("Select two different officers to merge.");
+                    return;
+                  }
+                  const ok = await callCms(
+                    { action: "merge_officer", from_name: mergeOfficerFrom, to_name: mergeOfficerTo },
+                    `Merged "${mergeOfficerFrom}" into "${mergeOfficerTo}"`
+                  );
+                  if (ok) {
+                    setMergeOfficerFrom("");
+                    setMergeOfficerTo("");
+                  }
+                }}
+                className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3"
               >
-                Add Officer
-              </button>
-            </form>
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <GitMerge className="w-4 h-4 text-[#004D2C]" />
+                  Merge Duplicate Officers
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Combines all production records under a duplicate officer name into the canonical officer.
+                </p>
+                <select
+                  required
+                  value={mergeOfficerFrom}
+                  onChange={(e) => setMergeOfficerFrom(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white"
+                >
+                  <option value="">Select source officer...</option>
+                  {officers.map((o) => (
+                    <option key={o.id} value={o.name}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  required
+                  value={mergeOfficerTo}
+                  onChange={(e) => setMergeOfficerTo(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white"
+                >
+                  <option value="">Select target canonical officer...</option>
+                  {officers.map((o) => (
+                    <option key={o.id} value={o.name}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="w-full py-2.5 bg-[#004D2C] hover:bg-[#006B3F] text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5"
+                >
+                  <GitMerge className="w-3.5 h-3.5" />
+                  Merge Officers
+                </button>
+              </form>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const ok = await callCms(
+                    { action: "add_officer", name: newOfficer, station_name: newOfficerStation },
+                    `Added officer "${newOfficer}"`
+                  );
+                  if (ok) setNewOfficer("");
+                }}
+                className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3 h-fit"
+              >
+                <h2 className="text-sm font-bold text-slate-900">Add Production Officer</h2>
+                <input
+                  required
+                  value={newOfficer}
+                  onChange={(e) => setNewOfficer(e.target.value)}
+                  placeholder="Officer Full Name"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
+                />
+                <input
+                  value={newOfficerStation}
+                  onChange={(e) => setNewOfficerStation(e.target.value)}
+                  placeholder="Primary Station"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
+                />
+                <button
+                  type="submit"
+                  className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl"
+                >
+                  Add Officer
+                </button>
+              </form>
+            </div>
 
             <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <table className="w-full text-left text-xs">

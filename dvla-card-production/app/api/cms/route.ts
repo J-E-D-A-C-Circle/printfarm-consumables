@@ -143,6 +143,31 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  if (action === "merge_officer") {
+    const fromName = String(body.from_name || "").trim();
+    const toName = String(body.to_name || "").trim();
+    if (!fromName || !toName || fromName === toName) {
+      return NextResponse.json({ error: "Valid source and target officer names required" }, { status: 400 });
+    }
+    const upd = await execute(
+      `UPDATE production_records SET production_officer = ?, updated_at = CURRENT_TIMESTAMP WHERE production_officer = ?`,
+      [toName, fromName]
+    );
+    await execute(`DELETE FROM production_officers WHERE name = ?`, [fromName]).catch(() => {});
+    await execute(
+      `INSERT INTO production_officers (name, station_name, is_active) VALUES (?, 'Headquarters', 1)`,
+      [toName]
+    ).catch(() => {});
+    await logAudit(
+      session,
+      "CMS_MERGE_OFFICER",
+      "production_officer",
+      toName,
+      `Merged officer "${fromName}" -> "${toName}" (${upd.affectedRows} records updated)`
+    );
+    return NextResponse.json({ ok: true, updated: upd.affectedRows });
+  }
+
   if (action === "save_settings") {
     const entries = Object.entries((body.settings || {}) as Record<string, string>);
     for (const [k, v] of entries) {
