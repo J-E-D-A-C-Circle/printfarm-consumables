@@ -17,7 +17,7 @@ services:
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
-      - --default-authentication-plugin=caching_sha2_password
+      - --default-authentication-plugin=mysql_native_password
       - --local-infile=0
     volumes:
       - hardware_mysql_data:/var/lib/mysql
