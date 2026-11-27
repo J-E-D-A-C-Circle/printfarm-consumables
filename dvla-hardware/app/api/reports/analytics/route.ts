@@ -3,6 +3,21 @@ import { query, queryOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
+function extractSequenceNumber(name: string): number {
+  const matches = name.match(/\d+/g);
+  if (!matches || matches.length === 0) return -1;
+  return parseInt(matches[matches.length - 1], 10);
+}
+
+function suggestNextMachineName(lastName: string | null): string | null {
+  if (!lastName) return null;
+  const match = lastName.match(/^(.*?)(\d+)([^0-9]*)$/);
+  if (!match) return null;
+  const [, prefix, numStr, suffix] = match;
+  const nextNum = String(parseInt(numStr, 10) + 1).padStart(numStr.length, "0");
+  return `${prefix}${nextNum}${suffix}`;
+}
+
 export async function GET() {
   try {
     const thresholdRow = await queryOne<{ setting_value: string }>(
@@ -10,81 +25,167 @@ export async function GET() {
     );
     const lowStockThreshold = Math.max(0, Number(thresholdRow?.setting_value ?? 5));
 
-    const [byStatus, byStationType, topStations, faultyStations, monthlyTrend, storeBalances] =
-      await Promise.all([
-        query<{ status: string; count: number; units: number }>(`
-          SELECT status, COUNT(id) AS count, COALESCE(SUM(quantity_purchased), 0) AS units
-          FROM hardware_items
-          GROUP BY status
-          ORDER BY units DESC
-        `),
-        query<{ station_type: string; station_count: number; total_units: number; faulty_count: number }>(`
-          SELECT
-            COALESCE(s.station_type, 'District Station') AS station_type,
-            COUNT(DISTINCT s.id) AS station_count,
-            COALESCE(SUM(h.quantity_purchased), 0) AS total_units,
-            SUM(CASE WHEN h.status = 'Faulty' THEN 1 ELSE 0 END) AS faulty_count
-          FROM stations s
-          LEFT JOIN hardware_items h ON h.station_id = s.id
-          WHERE s.is_active = 1
-          GROUP BY s.station_type
-          ORDER BY total_units DESC
-        `),
-        query<{ name: string; station_type: string; total_units: number; distributed_units: number; faulty_count: number }>(`
-          SELECT
-            s.name,
-            s.station_type,
-            COALESCE(SUM(h.quantity_purchased), 0) AS total_units,
-            COALESCE(SUM(h.quantity_distributed), 0) AS distributed_units,
-            SUM(CASE WHEN h.status = 'Faulty' THEN 1 ELSE 0 END) AS faulty_count
-          FROM stations s
-          JOIN hardware_items h ON h.station_id = s.id
-          WHERE s.name != 'Central Store'
-          GROUP BY s.id
-          ORDER BY total_units DESC
-          LIMIT 12
-        `),
-        query<{ name: string; station_type: string; faulty_count: number; total_units: number }>(`
-          SELECT
-            s.name,
-            s.station_type,
-            SUM(CASE WHEN h.status = 'Faulty' THEN 1 ELSE 0 END) AS faulty_count,
-            COALESCE(SUM(h.quantity_purchased), 0) AS total_units
-          FROM stations s
-          JOIN hardware_items h ON h.station_id = s.id
-          GROUP BY s.id
-          HAVING faulty_count > 0
-          ORDER BY faulty_count DESC, total_units DESC
-          LIMIT 10
-        `),
-        query<{ month: string; records: number; units: number }>(`
-          SELECT
-            substr(purchase_date, 1, 7) AS month,
-            COUNT(id) AS records,
-            COALESCE(SUM(quantity_purchased), 0) AS units
-          FROM hardware_items
-          WHERE purchase_date IS NOT NULL AND length(TRIM(purchase_date)) >= 7
-          GROUP BY substr(purchase_date, 1, 7)
-          ORDER BY month DESC
-          LIMIT 12
-        `),
-        query<{ category: string; available_units: number }>(`
-          SELECT
-            c.name AS category,
-            COALESCE(SUM(
-              CASE
-                WHEN h.status = 'In Store' OR h.quantity_remaining > 0
-                THEN CASE WHEN h.quantity_remaining > 0 THEN h.quantity_remaining ELSE h.quantity_purchased END
-                ELSE 0
-              END
-            ), 0) AS available_units
-          FROM hardware_categories c
-          LEFT JOIN hardware_items h ON h.category = c.name
-          WHERE c.is_active = 1
-          GROUP BY c.name
-          ORDER BY available_units ASC, c.name ASC
-        `),
-      ]);
+    const [
+      byStatus,
+      byStationType,
+      topStations,
+      faultyStations,
+      monthlyTrend,
+      storeBalances,
+      namedDevices,
+      allCategories,
+    ] = await Promise.all([
+      query<{ status: string; count: number; units: number }>(`
+        SELECT status, COUNT(id) AS count, COALESCE(SUM(quantity_purchased), 0) AS units
+        FROM hardware_items
+        GROUP BY status
+        ORDER BY units DESC
+      `),
+      query<{ station_type: string; station_count: number; total_units: number; faulty_count: number }>(`
+        SELECT
+          COALESCE(s.station_type, 'District Station') AS station_type,
+          COUNT(DISTINCT s.id) AS station_count,
+          COALESCE(SUM(h.quantity_purchased), 0) AS total_units,
+          SUM(CASE WHEN h.status = 'Faulty' THEN 1 ELSE 0 END) AS faulty_count
+        FROM stations s
+        LEFT JOIN hardware_items h ON h.station_id = s.id
+        WHERE s.is_active = 1
+        GROUP BY s.station_type
+        ORDER BY total_units DESC
+      `),
+      query<{ name: string; station_type: string; total_units: number; distributed_units: number; faulty_count: number }>(`
+        SELECT
+          s.name,
+          s.station_type,
+          COALESCE(SUM(h.quantity_purchased), 0) AS total_units,
+          COALESCE(SUM(h.quantity_distributed), 0) AS distributed_units,
+          SUM(CASE WHEN h.status = 'Faulty' THEN 1 ELSE 0 END) AS faulty_count
+        FROM stations s
+        JOIN hardware_items h ON h.station_id = s.id
+        WHERE s.name != 'Central Store'
+        GROUP BY s.id
+        ORDER BY total_units DESC
+        LIMIT 12
+      `),
+      query<{ name: string; station_type: string; faulty_count: number; total_units: number }>(`
+        SELECT
+          s.name,
+          s.station_type,
+          SUM(CASE WHEN h.status = 'Faulty' THEN 1 ELSE 0 END) AS faulty_count,
+          COALESCE(SUM(h.quantity_purchased), 0) AS total_units
+        FROM stations s
+        JOIN hardware_items h ON h.station_id = s.id
+        GROUP BY s.id
+        HAVING faulty_count > 0
+        ORDER BY faulty_count DESC, total_units DESC
+        LIMIT 10
+      `),
+      query<{ month: string; records: number; units: number }>(`
+        SELECT
+          substr(purchase_date, 1, 7) AS month,
+          COUNT(id) AS records,
+          COALESCE(SUM(quantity_purchased), 0) AS units
+        FROM hardware_items
+        WHERE purchase_date IS NOT NULL AND length(TRIM(purchase_date)) >= 7
+        GROUP BY substr(purchase_date, 1, 7)
+        ORDER BY month DESC
+        LIMIT 12
+      `),
+      query<{ category: string; available_units: number }>(`
+        SELECT
+          c.name AS category,
+          COALESCE(SUM(
+            CASE
+              WHEN h.status = 'In Store' OR h.quantity_remaining > 0
+              THEN CASE WHEN h.quantity_remaining > 0 THEN h.quantity_remaining ELSE h.quantity_purchased END
+              ELSE 0
+            END
+          ), 0) AS available_units
+        FROM hardware_categories c
+        LEFT JOIN hardware_items h ON h.category = c.name
+        WHERE c.is_active = 1
+        GROUP BY c.name
+        ORDER BY available_units ASC, c.name ASC
+      `),
+      query<{
+        id: number;
+        category: string;
+        machine_name: string;
+        station_name: string;
+        created_at: string;
+      }>(`
+        SELECT id, category, TRIM(machine_name) AS machine_name, station_name, created_at
+        FROM hardware_items
+        WHERE machine_name IS NOT NULL AND TRIM(machine_name) != ''
+        ORDER BY id DESC
+      `),
+      query<{ name: string }>(`
+        SELECT name FROM hardware_categories WHERE is_active = 1 ORDER BY name ASC
+      `),
+    ]);
+
+    const byCatMap = new Map<
+      string,
+      {
+        category: string;
+        last_machine_name: string | null;
+        suggested_next_name: string | null;
+        station_name: string | null;
+        named_count: number;
+        bestSeq: number;
+        bestId: number;
+      }
+    >();
+
+    for (const c of allCategories) {
+      byCatMap.set(c.name, {
+        category: c.name,
+        last_machine_name: null,
+        suggested_next_name: null,
+        station_name: null,
+        named_count: 0,
+        bestSeq: -1,
+        bestId: -1,
+      });
+    }
+
+    for (const row of namedDevices) {
+      const cat = row.category || "Other";
+      let entry = byCatMap.get(cat);
+      if (!entry) {
+        entry = {
+          category: cat,
+          last_machine_name: null,
+          suggested_next_name: null,
+          station_name: null,
+          named_count: 0,
+          bestSeq: -1,
+          bestId: -1,
+        };
+        byCatMap.set(cat, entry);
+      }
+      entry.named_count++;
+      const seq = extractSequenceNumber(row.machine_name);
+      const isBetter =
+        entry.last_machine_name === null ||
+        seq > entry.bestSeq ||
+        (seq === entry.bestSeq && row.id > entry.bestId);
+      if (isBetter) {
+        entry.last_machine_name = row.machine_name;
+        entry.suggested_next_name = suggestNextMachineName(row.machine_name);
+        entry.station_name = row.station_name;
+        entry.bestSeq = seq;
+        entry.bestId = row.id;
+      }
+    }
+
+    const lastMachineNames = Array.from(byCatMap.values())
+      .sort((a, b) => {
+        if (a.named_count > 0 && b.named_count === 0) return -1;
+        if (a.named_count === 0 && b.named_count > 0) return 1;
+        return a.category.localeCompare(b.category);
+      })
+      .map(({ bestSeq: _s, bestId: _i, ...rest }) => rest);
 
     const lowStockCategories = storeBalances.filter(
       (b) => Number(b.available_units || 0) <= lowStockThreshold
@@ -98,6 +199,7 @@ export async function GET() {
       top_stations: topStations,
       faulty_stations: faultyStations,
       monthly_trend: [...monthlyTrend].reverse(),
+      last_machine_names: lastMachineNames,
     });
   } catch (err) {
     console.error("GET /api/reports/analytics error:", err);

@@ -16,6 +16,9 @@ import {
   MapPin,
   PackageOpen,
   Eye,
+  Tag,
+  Copy,
+  Check,
 } from "lucide-react";
 import {
   Table,
@@ -58,11 +61,20 @@ interface DashboardSummary {
   station_count: number;
 }
 
+interface LastMachineNameItem {
+  category: string;
+  last_machine_name: string | null;
+  suggested_next_name: string | null;
+  station_name: string | null;
+  named_count: number;
+}
+
 interface AnalyticsPayload {
   low_stock_threshold: number;
   low_stock_categories: Array<{ category: string; available_units: number }>;
   by_status: Array<{ status: string; count: number; units: number }>;
   top_stations: Array<{ name: string; total_units: number; faulty_count: number }>;
+  last_machine_names?: LastMachineNameItem[];
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -120,6 +132,15 @@ export default function Dashboard() {
     mode: "transfer" | "return_to_store";
   } | null>(null);
   const [receipt, setReceipt] = useState<HandoverReceiptData | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleCopyName = (e: React.MouseEvent, value: string, key: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    navigator.clipboard?.writeText(value).catch(() => {});
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+  };
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -320,6 +341,117 @@ export default function Dashboard() {
               </CardContent>
             </Card>
           </Link>
+        </div>
+
+        {/* Last Machine Name KPI (All Device Categories) */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Tag className="h-4 w-4 text-dvla-green" />
+              <h2 className="text-sm font-semibold text-slate-800">
+                Last Machine Name by Device Type
+              </h2>
+              <span className="text-[11px] text-slate-500">
+                Track naming sequence (e.g. WKS-WSxxx_DVLA, LAPTOP-xxx_DVLA)
+              </span>
+            </div>
+            <Link
+              href="/inventory"
+              className="text-xs font-medium text-dvla-green hover:underline flex items-center gap-1"
+            >
+              View Inventory <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          {analytics?.last_machine_names && analytics.last_machine_names.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {analytics.last_machine_names.map((item) => {
+                const copyVal = item.suggested_next_name || item.last_machine_name;
+                const isCopied = copiedKey === item.category;
+                return (
+                  <Link
+                    key={item.category}
+                    href={`/inventory?category=${encodeURIComponent(item.category)}`}
+                    className="group"
+                  >
+                    <Card className="border-slate-200/80 bg-white shadow-none py-0 group-hover:border-dvla-green transition-colors h-full">
+                      <CardContent className="p-4 flex flex-col justify-between h-full gap-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-600 truncate">
+                            {item.category}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-medium bg-slate-50 text-slate-600 border-slate-200 shrink-0"
+                          >
+                            {item.named_count} named
+                          </Badge>
+                        </div>
+
+                        <div>
+                          <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                            Last Machine Name
+                          </div>
+                          <div
+                            className="text-base font-bold font-mono text-dvla-green truncate mt-0.5"
+                            title={item.last_machine_name || "Not assigned yet"}
+                          >
+                            {item.last_machine_name || (
+                              <span className="text-xs font-sans font-normal italic text-slate-400">
+                                No machine name yet
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          {item.suggested_next_name ? (
+                            <div className="min-w-0">
+                              <span className="text-[10px] text-slate-400 block">Next Suggested</span>
+                              <span className="text-xs font-mono font-semibold text-slate-800 truncate block">
+                                {item.suggested_next_name}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-500 truncate">
+                              {item.station_name || "—"}
+                            </span>
+                          )}
+
+                          {copyVal && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleCopyName(e, copyVal, item.category)}
+                              title={`Copy ${copyVal}`}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 hover:text-dvla-green text-[11px] font-medium text-slate-600 shrink-0 transition-colors cursor-pointer"
+                            >
+                              {isCopied ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-600" />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" />
+                                  Copy Next
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : (
+            <Card className="border-slate-200/80 bg-white shadow-none py-0">
+              <CardContent className="p-4 text-xs text-slate-500">
+                No machine names recorded yet. Add a machine name (e.g. <span className="font-mono font-semibold text-slate-700">WKS-WS001_DVLA</span> or <span className="font-mono font-semibold text-slate-700">LAPTOP-001_DVLA</span>) to any device to track its sequence here automatically.
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         {/* Interactive Charts Row */}
