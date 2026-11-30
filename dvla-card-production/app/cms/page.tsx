@@ -11,6 +11,9 @@ import {
   Trash2,
   Save,
   CheckCircle2,
+  Pencil,
+  X,
+  Check,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { PaginationBar } from "@/components/ui/PaginationBar";
@@ -43,22 +46,31 @@ export default function CmsPage() {
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
 
-  // Station forms
+  // Station forms & inline edit
   const [newStation, setNewStation] = useState("");
   const [mergeFrom, setMergeFrom] = useState("");
   const [mergeTo, setMergeTo] = useState("");
+  const [editingStation, setEditingStation] = useState<string | null>(null);
+  const [editStationName, setEditStationName] = useState("");
   const [stPage, setStPage] = useState(1);
   const [stPageSize, setStPageSize] = useState(15);
 
-  // Service Type form
+  // Service Type form & inline edit
   const [newService, setNewService] = useState("");
   const [newServiceDesc, setNewServiceDesc] = useState("");
+  const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
+  const [editServiceName, setEditServiceName] = useState("");
+  const [editServiceDesc, setEditServiceDesc] = useState("");
 
-  // Officer form
+  // Officer form & inline edit
   const [newOfficer, setNewOfficer] = useState("");
   const [newOfficerStation, setNewOfficerStation] = useState("Headquarters");
   const [mergeOfficerFrom, setMergeOfficerFrom] = useState("");
   const [mergeOfficerTo, setMergeOfficerTo] = useState("");
+  const [editingOfficerId, setEditingOfficerId] = useState<number | null>(null);
+  const [editOfficerName, setEditOfficerName] = useState("");
+  const [editOfficerStation, setEditOfficerStation] = useState("");
+  const [editOfficerActive, setEditOfficerActive] = useState(true);
 
   const showToast = (msg: string) => {
     setError("");
@@ -118,7 +130,7 @@ export default function CmsPage() {
   return (
     <AppShell
       title="Production CMS & Station Management"
-      subtitle="Merge duplicate stations, configure service types, manage officers, and control system settings"
+      subtitle="Edit stations, service types, production officers, and system settings"
     >
       <div className="space-y-5">
         {toast && (
@@ -136,7 +148,7 @@ export default function CmsPage() {
         {/* Tabs */}
         <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
           {[
-            { id: "stations" as const, label: `Stations & Merge (${stations.length})`, icon: Building2 },
+            { id: "stations" as const, label: `Stations (${stations.length})`, icon: Building2 },
             { id: "services" as const, label: `Service Types (${serviceTypes.length})`, icon: Tags },
             { id: "officers" as const, label: `Production Officers (${officers.length})`, icon: Users },
             { id: "settings" as const, label: "System Settings", icon: Settings },
@@ -148,7 +160,7 @@ export default function CmsPage() {
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                   active
                     ? "bg-[#004D2C] text-white shadow-xs"
                     : "text-slate-600 hover:bg-slate-100"
@@ -268,7 +280,7 @@ export default function CmsPage() {
               </form>
             </div>
 
-            {/* Station Directory Table with Totals & Pagination */}
+            {/* Station Directory Table with Inline Edit, Totals & Pagination */}
             <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
               <div className="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900">
                 All Configured Stations ({stations.length})
@@ -280,44 +292,94 @@ export default function CmsPage() {
                       <th className="px-4 py-2.5">Station Name</th>
                       <th className="px-4 py-2.5 text-right">Batches</th>
                       <th className="px-4 py-2.5 text-right">Confirmed Prints</th>
-                      <th className="px-4 py-2.5 text-right">Action</th>
+                      <th className="px-4 py-2.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {pagedStations.map((s) => (
-                      <tr key={s.station_name} className="hover:bg-slate-50">
-                        <td className="px-4 py-2.5 font-bold text-slate-900">{s.station_name}</td>
-                        <td className="px-4 py-2.5 text-right">{Number(s.batches).toLocaleString()}</td>
-                        <td className="px-4 py-2.5 text-right font-semibold text-emerald-700">
-                          {Number(s.confirmed_prints).toLocaleString()}
-                        </td>
-                        <td className="px-4 py-2.5 text-right">
-                          {Number(s.batches) === 0 ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                callCms(
-                                  { action: "delete_station", name: s.station_name },
-                                  `Deleted empty station "${s.station_name}"`
-                                )
-                              }
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                              title="Delete empty station"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setMergeFrom(s.station_name)}
-                              className="text-[11px] font-semibold text-[#004D2C] hover:underline"
-                            >
-                              Select to Merge
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                    {pagedStations.map((s) => {
+                      const isEditing = editingStation === s.station_name;
+                      return (
+                        <tr key={s.station_name} className="hover:bg-slate-50">
+                          <td className="px-4 py-2.5 font-bold text-slate-900">
+                            {isEditing ? (
+                              <input
+                                value={editStationName}
+                                onChange={(e) => setEditStationName(e.target.value)}
+                                className="w-full px-2.5 py-1 text-xs border border-[#004D2C] rounded-lg bg-white font-semibold"
+                                autoFocus
+                              />
+                            ) : (
+                              s.station_name
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">{Number(s.batches).toLocaleString()}</td>
+                          <td className="px-4 py-2.5 text-right font-semibold text-emerald-700">
+                            {Number(s.confirmed_prints).toLocaleString()}
+                          </td>
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                            {isEditing ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const ok = await callCms(
+                                      {
+                                        action: "rename_station",
+                                        from_name: s.station_name,
+                                        to_name: editStationName,
+                                      },
+                                      `Renamed "${s.station_name}" to "${editStationName}"`
+                                    );
+                                    if (ok) setEditingStation(null);
+                                  }}
+                                  className="p-1.5 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                                  title="Save station name"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingStation(null)}
+                                  className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                  title="Cancel"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingStation(s.station_name);
+                                    setEditStationName(s.station_name);
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-[#004D2C] hover:bg-emerald-50"
+                                  title="Edit station name"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                {Number(s.batches) === 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      callCms(
+                                        { action: "delete_station", name: s.station_name },
+                                        `Deleted empty station "${s.station_name}"`
+                                      )
+                                    }
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                    title="Delete empty station"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                   <tfoot className="bg-emerald-50/80 border-t-2 border-[#004D2C]/20 font-bold text-[#004D2C]">
                     <tr>
@@ -390,27 +452,97 @@ export default function CmsPage() {
                   <tr>
                     <th className="px-4 py-3">Service Type</th>
                     <th className="px-4 py-3">Description</th>
-                    <th className="px-4 py-3 text-right">Action</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {serviceTypes.map((st) => (
-                    <tr key={st.id}>
-                      <td className="px-4 py-3 font-bold text-slate-900">{st.name}</td>
-                      <td className="px-4 py-3 text-slate-600">{st.description || "—"}</td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            callCms({ action: "delete_service_type", id: st.id }, "Removed service type")
-                          }
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {serviceTypes.map((st) => {
+                    const isEditing = editingServiceId === st.id;
+                    return (
+                      <tr key={st.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3 font-bold text-slate-900">
+                          {isEditing ? (
+                            <input
+                              value={editServiceName}
+                              onChange={(e) => setEditServiceName(e.target.value)}
+                              className="w-full px-2.5 py-1 text-xs border border-[#004D2C] rounded-lg bg-white"
+                            />
+                          ) : (
+                            st.name
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {isEditing ? (
+                            <input
+                              value={editServiceDesc}
+                              onChange={(e) => setEditServiceDesc(e.target.value)}
+                              className="w-full px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                          ) : (
+                            st.description || "—"
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          {isEditing ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const ok = await callCms(
+                                    {
+                                      action: "edit_service_type",
+                                      id: st.id,
+                                      name: editServiceName,
+                                      description: editServiceDesc,
+                                    },
+                                    `Updated service type "${editServiceName}"`
+                                  );
+                                  if (ok) setEditingServiceId(null);
+                                }}
+                                className="p-1.5 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                                title="Save"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingServiceId(null)}
+                                className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                title="Cancel"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingServiceId(st.id);
+                                  setEditServiceName(st.name);
+                                  setEditServiceDesc(st.description || "");
+                                }}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-[#004D2C] hover:bg-emerald-50"
+                                title="Edit service type"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  callCms({ action: "delete_service_type", id: st.id }, "Removed service type")
+                                }
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                title="Delete service type"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -521,27 +653,122 @@ export default function CmsPage() {
                   <tr>
                     <th className="px-4 py-3">Officer Name</th>
                     <th className="px-4 py-3">Station</th>
-                    <th className="px-4 py-3 text-right">Action</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {officers.map((o) => (
-                    <tr key={o.id}>
-                      <td className="px-4 py-3 font-bold text-slate-900">{o.name}</td>
-                      <td className="px-4 py-3 text-slate-600">{o.station_name || "Headquarters"}</td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            callCms({ action: "delete_officer", id: o.id }, "Removed officer")
-                          }
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {officers.map((o) => {
+                    const isEditing = editingOfficerId === o.id;
+                    return (
+                      <tr key={o.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3 font-bold text-slate-900">
+                          {isEditing ? (
+                            <input
+                              value={editOfficerName}
+                              onChange={(e) => setEditOfficerName(e.target.value)}
+                              className="w-full px-2.5 py-1 text-xs border border-[#004D2C] rounded-lg bg-white"
+                            />
+                          ) : (
+                            o.name
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {isEditing ? (
+                            <input
+                              value={editOfficerStation}
+                              onChange={(e) => setEditOfficerStation(e.target.value)}
+                              className="w-full px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                          ) : (
+                            o.station_name || "Headquarters"
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {isEditing ? (
+                            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={editOfficerActive}
+                                onChange={(e) => setEditOfficerActive(e.target.checked)}
+                              />
+                              Active
+                            </label>
+                          ) : (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                o.is_active
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-slate-200 text-slate-600"
+                              }`}
+                            >
+                              {o.is_active ? "Active" : "Inactive"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          {isEditing ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const ok = await callCms(
+                                    {
+                                      action: "edit_officer",
+                                      id: o.id,
+                                      name: editOfficerName,
+                                      station_name: editOfficerStation,
+                                      is_active: editOfficerActive,
+                                    },
+                                    `Updated officer "${editOfficerName}"`
+                                  );
+                                  if (ok) setEditingOfficerId(null);
+                                }}
+                                className="p-1.5 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                                title="Save"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingOfficerId(null)}
+                                className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                title="Cancel"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingOfficerId(o.id);
+                                  setEditOfficerName(o.name);
+                                  setEditOfficerStation(o.station_name || "Headquarters");
+                                  setEditOfficerActive(Boolean(o.is_active));
+                                }}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-[#004D2C] hover:bg-emerald-50"
+                                title="Edit officer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  callCms({ action: "delete_officer", id: o.id }, "Removed officer")
+                                }
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                title="Delete officer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

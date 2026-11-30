@@ -60,6 +60,44 @@ export async function PATCH(req: NextRequest) {
 
   const body = await req.json();
   const id = Number(body.id);
+  if (!id) return NextResponse.json({ error: "User ID required" }, { status: 400 });
+
+  // Full user edit when name/email/role provided, otherwise simple active toggle
+  if (body.name !== undefined || body.email !== undefined || body.role !== undefined) {
+    const name = String(body.name || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const role = String(body.role || "Production Officer");
+    const stationName = String(body.station_name || "Headquarters").trim();
+    const isActive = body.is_active === false || body.is_active === 0 ? 0 : 1;
+    const newPassword = String(body.password || "");
+
+    if (!name || !email) {
+      return NextResponse.json({ error: "Name and email are required." }, { status: 400 });
+    }
+    if (newPassword && newPassword.length < 6) {
+      return NextResponse.json({ error: "New password must be at least 6 characters." }, { status: 400 });
+    }
+
+    try {
+      if (newPassword) {
+        const hash = await hashPassword(newPassword);
+        await execute(
+          `UPDATE users SET name = ?, email = ?, role = ?, station_name = ?, is_active = ?, password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          [name, email, role, stationName, isActive, hash, id]
+        );
+      } else {
+        await execute(
+          `UPDATE users SET name = ?, email = ?, role = ?, station_name = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          [name, email, role, stationName, isActive, id]
+        );
+      }
+      await logAudit(session, "EDIT_USER", "user", id, `Updated ${email} (${role}, active=${isActive})`);
+      return NextResponse.json({ ok: true });
+    } catch {
+      return NextResponse.json({ error: "Email already in use by another account" }, { status: 409 });
+    }
+  }
+
   const isActive = body.is_active ? 1 : 0;
   await execute(`UPDATE users SET is_active = ? WHERE id = ?`, [isActive, id]);
   await logAudit(session, "TOGGLE_USER", "user", id, `Set active=${isActive}`);

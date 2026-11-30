@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { UserPlus, Shield } from "lucide-react";
+import { UserPlus, Shield, Pencil, Check, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 
 interface UserRow {
@@ -14,6 +14,14 @@ interface UserRow {
   created_at: string;
 }
 
+const ROLES = [
+  "Administrator",
+  "Production Supervisor",
+  "Production Officer",
+  "Dispatch Officer",
+  "Viewer",
+];
+
 export default function UsersPage() {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [name, setName] = useState("");
@@ -22,6 +30,16 @@ export default function UsersPage() {
   const [role, setRole] = useState("Production Officer");
   const [stationName, setStationName] = useState("Headquarters");
   const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+
+  // Inline edit state
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editRole, setEditRole] = useState("Production Officer");
+  const [editStation, setEditStation] = useState("Headquarters");
+  const [editActive, setEditActive] = useState(true);
+  const [editPassword, setEditPassword] = useState("");
 
   const load = async () => {
     const res = await fetch("/api/users");
@@ -38,6 +56,7 @@ export default function UsersPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg("");
+    setError("");
     const res = await fetch("/api/users", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -45,13 +64,40 @@ export default function UsersPage() {
     });
     const d = await res.json();
     if (!res.ok) {
-      setMsg(d.error || "Failed to create user");
+      setError(d.error || "Failed to create user");
       return;
     }
     setName("");
     setEmail("");
     setPassword("");
     setMsg("User account created.");
+    load();
+  };
+
+  const saveEdit = async (id: number) => {
+    setMsg("");
+    setError("");
+    const res = await fetch("/api/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id,
+        name: editName,
+        email: editEmail,
+        role: editRole,
+        station_name: editStation,
+        is_active: editActive,
+        password: editPassword,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setError(d.error || "Failed to update user");
+      return;
+    }
+    setEditingId(null);
+    setEditPassword("");
+    setMsg(`Updated user "${editName}".`);
     load();
   };
 
@@ -65,7 +111,7 @@ export default function UsersPage() {
   };
 
   return (
-    <AppShell title="Users & Roles" subtitle="Manage License Card Production staff access">
+    <AppShell title="Users & Roles" subtitle="Create and edit License Card Production staff accounts">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <form
           onSubmit={handleCreate}
@@ -78,6 +124,11 @@ export default function UsersPage() {
           {msg && (
             <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-medium">
               {msg}
+            </div>
+          )}
+          {error && (
+            <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-medium">
+              {error}
             </div>
           )}
           <input
@@ -109,11 +160,11 @@ export default function UsersPage() {
             onChange={(e) => setRole(e.target.value)}
             className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white"
           >
-            <option>Administrator</option>
-            <option>Production Supervisor</option>
-            <option>Production Officer</option>
-            <option>Dispatch Officer</option>
-            <option>Viewer</option>
+            {ROLES.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
           </select>
           <input
             placeholder="Station"
@@ -138,39 +189,148 @@ export default function UsersPage() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                 <tr>
-                  <th className="px-4 py-3">Name</th>
-                  <th className="px-4 py-3">Email</th>
+                  <th className="px-4 py-3">Name &amp; Email</th>
                   <th className="px-4 py-3">Role</th>
                   <th className="px-4 py-3">Station</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="px-4 py-3 font-bold text-slate-900">{u.name}</td>
-                    <td className="px-4 py-3 text-slate-600">{u.email}</td>
-                    <td className="px-4 py-3">
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-[#004D2C]">
-                        {u.role}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">{u.station_name || "—"}</td>
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => toggleActive(u)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                          u.is_active
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-slate-200 text-slate-600"
-                        }`}
-                      >
-                        {u.is_active ? "Active" : "Disabled"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {users.map((u) => {
+                  const isEditing = editingId === u.id;
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        {isEditing ? (
+                          <div className="space-y-1.5">
+                            <input
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                              placeholder="Full Name"
+                              className="w-full px-2 py-1 text-xs border border-[#004D2C] rounded-lg bg-white"
+                            />
+                            <input
+                              type="email"
+                              value={editEmail}
+                              onChange={(e) => setEditEmail(e.target.value)}
+                              placeholder="Email"
+                              className="w-full px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                            <input
+                              type="password"
+                              value={editPassword}
+                              onChange={(e) => setEditPassword(e.target.value)}
+                              placeholder="New password (leave blank to keep)"
+                              className="w-full px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                          </div>
+                        ) : (
+                          <div>
+                            <div className="font-bold text-slate-900">{u.name}</div>
+                            <div className="text-[11px] text-slate-500">{u.email}</div>
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {isEditing ? (
+                          <select
+                            value={editRole}
+                            onChange={(e) => setEditRole(e.target.value)}
+                            className="px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                          >
+                            {ROLES.map((r) => (
+                              <option key={r} value={r}>
+                                {r}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-[#004D2C]">
+                            {u.role}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {isEditing ? (
+                          <input
+                            value={editStation}
+                            onChange={(e) => setEditStation(e.target.value)}
+                            className="w-28 px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                          />
+                        ) : (
+                          u.station_name || "—"
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {isEditing ? (
+                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={editActive}
+                              onChange={(e) => setEditActive(e.target.checked)}
+                            />
+                            Active
+                          </label>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => toggleActive(u)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                              u.is_active
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-slate-200 text-slate-600"
+                            }`}
+                          >
+                            {u.is_active ? "Active" : "Disabled"}
+                          </button>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        {isEditing ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => saveEdit(u.id)}
+                              className="p-1.5 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                              title="Save changes"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingId(null);
+                                setEditPassword("");
+                              }}
+                              className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              title="Cancel"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingId(u.id);
+                              setEditName(u.name);
+                              setEditEmail(u.email);
+                              setEditRole(u.role);
+                              setEditStation(u.station_name || "Headquarters");
+                              setEditActive(Boolean(u.is_active));
+                              setEditPassword("");
+                            }}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-[#004D2C] hover:bg-emerald-50"
+                            title="Edit user"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -60,6 +60,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const action = String(body.action || "");
 
+  // --- STATIONS ---
   if (action === "add_station") {
     const name = String(body.name || "").trim();
     const region = String(body.region || "Ghana").trim();
@@ -83,10 +84,10 @@ export async function POST(req: NextRequest) {
     await execute(`INSERT INTO stations (name, region) VALUES (?, 'Ghana')`, [toName]).catch(() => {});
     await logAudit(
       session,
-      "CMS_MERGE_STATION",
+      "CMS_EDIT_STATION",
       "station",
       toName,
-      `Merged/renamed "${fromName}" -> "${toName}" (${upd.affectedRows} production records updated)`
+      `Renamed/merged "${fromName}" -> "${toName}" (${upd.affectedRows} production records updated)`
     );
     return NextResponse.json({ ok: true, updated: upd.affectedRows });
   }
@@ -108,13 +109,57 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  // --- SERVICE TYPES ---
   if (action === "add_service_type") {
     const name = String(body.name || "").trim();
     const description = String(body.description || "").trim();
     if (!name) return NextResponse.json({ error: "Service type name required" }, { status: 400 });
-    await execute(`INSERT INTO service_types (name, description) VALUES (?, ?)`, [name, description]);
-    await logAudit(session, "CMS_ADD_SERVICE_TYPE", "service_type", name, description);
-    return NextResponse.json({ ok: true });
+    try {
+      await execute(`INSERT INTO service_types (name, description) VALUES (?, ?)`, [name, description]);
+      await logAudit(session, "CMS_ADD_SERVICE_TYPE", "service_type", name, description);
+      return NextResponse.json({ ok: true });
+    } catch {
+      return NextResponse.json({ error: "Service type already exists" }, { status: 409 });
+    }
+  }
+
+  if (action === "edit_service_type") {
+    const id = Number(body.id);
+    const name = String(body.name || "").trim();
+    const description = String(body.description || "").trim();
+    if (!id || !name) {
+      return NextResponse.json({ error: "Service type ID and name are required" }, { status: 400 });
+    }
+    const existing = await query<{ id: number; name: string }>(
+      `SELECT id, name FROM service_types WHERE id = ?`,
+      [id]
+    );
+    if (!existing[0]) return NextResponse.json({ error: "Service type not found" }, { status: 404 });
+    const oldName = existing[0].name;
+
+    try {
+      await execute(`UPDATE service_types SET name = ?, description = ? WHERE id = ?`, [
+        name,
+        description,
+        id,
+      ]);
+      if (oldName !== name) {
+        await execute(
+          `UPDATE production_records SET service_type = ?, updated_at = CURRENT_TIMESTAMP WHERE service_type = ?`,
+          [name, oldName]
+        );
+      }
+      await logAudit(
+        session,
+        "CMS_EDIT_SERVICE_TYPE",
+        "service_type",
+        id,
+        `Updated "${oldName}" -> "${name}"`
+      );
+      return NextResponse.json({ ok: true });
+    } catch {
+      return NextResponse.json({ error: "Another service type already has that name" }, { status: 409 });
+    }
   }
 
   if (action === "delete_service_type") {
@@ -124,16 +169,60 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  // --- PRODUCTION OFFICERS ---
   if (action === "add_officer") {
     const name = String(body.name || "").trim();
     const stationName = String(body.station_name || "Headquarters").trim();
     if (!name) return NextResponse.json({ error: "Officer name required" }, { status: 400 });
-    await execute(
-      `INSERT INTO production_officers (name, station_name, is_active) VALUES (?, ?, 1)`,
-      [name, stationName]
+    try {
+      await execute(
+        `INSERT INTO production_officers (name, station_name, is_active) VALUES (?, ?, 1)`,
+        [name, stationName]
+      );
+      await logAudit(session, "CMS_ADD_OFFICER", "production_officer", name, `Station: ${stationName}`);
+      return NextResponse.json({ ok: true });
+    } catch {
+      return NextResponse.json({ error: "Officer already exists" }, { status: 409 });
+    }
+  }
+
+  if (action === "edit_officer") {
+    const id = Number(body.id);
+    const name = String(body.name || "").trim();
+    const stationName = String(body.station_name || "Headquarters").trim();
+    const isActive = body.is_active === false || body.is_active === 0 ? 0 : 1;
+    if (!id || !name) {
+      return NextResponse.json({ error: "Officer ID and name are required" }, { status: 400 });
+    }
+    const existing = await query<{ id: number; name: string }>(
+      `SELECT id, name FROM production_officers WHERE id = ?`,
+      [id]
     );
-    await logAudit(session, "CMS_ADD_OFFICER", "production_officer", name, `Station: ${stationName}`);
-    return NextResponse.json({ ok: true });
+    if (!existing[0]) return NextResponse.json({ error: "Officer not found" }, { status: 404 });
+    const oldName = existing[0].name;
+
+    try {
+      await execute(
+        `UPDATE production_officers SET name = ?, station_name = ?, is_active = ? WHERE id = ?`,
+        [name, stationName, isActive, id]
+      );
+      if (oldName !== name) {
+        await execute(
+          `UPDATE production_records SET production_officer = ?, updated_at = CURRENT_TIMESTAMP WHERE production_officer = ?`,
+          [name, oldName]
+        );
+      }
+      await logAudit(
+        session,
+        "CMS_EDIT_OFFICER",
+        "production_officer",
+        id,
+        `Updated "${oldName}" -> "${name}" (station: ${stationName}, active: ${isActive})`
+      );
+      return NextResponse.json({ ok: true });
+    } catch {
+      return NextResponse.json({ error: "Another officer already has that name" }, { status: 409 });
+    }
   }
 
   if (action === "delete_officer") {
@@ -168,6 +257,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, updated: upd.affectedRows });
   }
 
+  // --- SYSTEM SETTINGS ---
   if (action === "save_settings") {
     const entries = Object.entries((body.settings || {}) as Record<string, string>);
     for (const [k, v] of entries) {
@@ -176,10 +266,10 @@ export async function POST(req: NextRequest) {
         [k]
       );
       if (existing.length > 0) {
-        await execute(`UPDATE cms_settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?`, [
-          String(v ?? ""),
-          k,
-        ]);
+        await execute(
+          `UPDATE cms_settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?`,
+          [String(v ?? ""), k]
+        );
       } else {
         await execute(`INSERT INTO cms_settings (setting_key, setting_value) VALUES (?, ?)`, [
           k,
