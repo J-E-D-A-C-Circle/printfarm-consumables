@@ -147,9 +147,18 @@ async function ensureMysqlInitialized(): Promise<void> {
         from_status  VARCHAR(50) DEFAULT NULL,
         to_status    VARCHAR(50) DEFAULT NULL,
         quantity     INT NOT NULL DEFAULT 1,
-        received_by  VARCHAR(200) DEFAULT NULL,
-        assigned_to  VARCHAR(200) DEFAULT NULL,
-        notes        TEXT DEFAULT NULL,
+        received_by        VARCHAR(200) DEFAULT NULL,
+        assigned_to        VARCHAR(200) DEFAULT NULL,
+        from_user          VARCHAR(200) DEFAULT NULL,
+        to_user            VARCHAR(200) DEFAULT NULL,
+        to_user_staff_id   VARCHAR(100) DEFAULT NULL,
+        to_user_department VARCHAR(150) DEFAULT NULL,
+        to_user_contact    VARCHAR(150) DEFAULT NULL,
+        from_machine_name  VARCHAR(150) DEFAULT NULL,
+        to_machine_name    VARCHAR(150) DEFAULT NULL,
+        device_condition   VARCHAR(60) DEFAULT NULL,
+        accessories        TEXT DEFAULT NULL,
+        notes              TEXT DEFAULT NULL,
         performed_by VARCHAR(150) DEFAULT NULL,
         created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         KEY idx_hw_mov_hardware (hardware_id),
@@ -189,6 +198,22 @@ async function ensureMysqlInitialized(): Promise<void> {
 
     for (const stmt of schemaStatements) {
       await pool.query(stmt);
+    }
+
+    // Safe idempotent migration for user-to-user trace mapping columns on existing MySQL volumes
+    const traceColsMysql = [
+      `ALTER TABLE hardware_movements ADD COLUMN from_user VARCHAR(200) DEFAULT NULL`,
+      `ALTER TABLE hardware_movements ADD COLUMN to_user VARCHAR(200) DEFAULT NULL`,
+      `ALTER TABLE hardware_movements ADD COLUMN to_user_staff_id VARCHAR(100) DEFAULT NULL`,
+      `ALTER TABLE hardware_movements ADD COLUMN to_user_department VARCHAR(150) DEFAULT NULL`,
+      `ALTER TABLE hardware_movements ADD COLUMN to_user_contact VARCHAR(150) DEFAULT NULL`,
+      `ALTER TABLE hardware_movements ADD COLUMN from_machine_name VARCHAR(150) DEFAULT NULL`,
+      `ALTER TABLE hardware_movements ADD COLUMN to_machine_name VARCHAR(150) DEFAULT NULL`,
+      `ALTER TABLE hardware_movements ADD COLUMN device_condition VARCHAR(60) DEFAULT NULL`,
+      `ALTER TABLE hardware_movements ADD COLUMN accessories TEXT DEFAULT NULL`,
+    ];
+    for (const alter of traceColsMysql) {
+      await pool.query(alter).catch(() => {});
     }
 
     await pool.query(
@@ -461,17 +486,46 @@ export function ensureSchema(): void {
       from_status  TEXT,
       to_status    TEXT,
       quantity     INTEGER NOT NULL DEFAULT 1,
-      received_by  TEXT,
-      assigned_to  TEXT,
-      notes        TEXT,
-      performed_by TEXT,
-      created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+      received_by        TEXT,
+      assigned_to        TEXT,
+      from_user          TEXT,
+      to_user            TEXT,
+      to_user_staff_id   TEXT,
+      to_user_department TEXT,
+      to_user_contact    TEXT,
+      from_machine_name  TEXT,
+      to_machine_name    TEXT,
+      device_condition   TEXT,
+      accessories        TEXT,
+      notes              TEXT,
+      performed_by       TEXT,
+      created_at         TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (hardware_id) REFERENCES hardware_items(id) ON DELETE CASCADE
     );
 
     CREATE INDEX IF NOT EXISTS idx_hw_mov_hardware ON hardware_movements(hardware_id);
     CREATE INDEX IF NOT EXISTS idx_hw_mov_created ON hardware_movements(created_at);
   `);
+
+  // Safe idempotent migration for user-to-user trace mapping columns on existing SQLite DBs
+  const traceColsSqlite = [
+    `ALTER TABLE hardware_movements ADD COLUMN from_user TEXT`,
+    `ALTER TABLE hardware_movements ADD COLUMN to_user TEXT`,
+    `ALTER TABLE hardware_movements ADD COLUMN to_user_staff_id TEXT`,
+    `ALTER TABLE hardware_movements ADD COLUMN to_user_department TEXT`,
+    `ALTER TABLE hardware_movements ADD COLUMN to_user_contact TEXT`,
+    `ALTER TABLE hardware_movements ADD COLUMN from_machine_name TEXT`,
+    `ALTER TABLE hardware_movements ADD COLUMN to_machine_name TEXT`,
+    `ALTER TABLE hardware_movements ADD COLUMN device_condition TEXT`,
+    `ALTER TABLE hardware_movements ADD COLUMN accessories TEXT`,
+  ];
+  for (const alter of traceColsSqlite) {
+    try {
+      db.exec(alter);
+    } catch {
+      // column already exists
+    }
+  }
 
   db.prepare(
     `INSERT OR IGNORE INTO stations (name, code, station_type, region, is_active) VALUES ('Central Store', 'STORE', 'Head Office', 'Headquarters', 1)`

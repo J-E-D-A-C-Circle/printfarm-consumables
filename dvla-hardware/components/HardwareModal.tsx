@@ -1,5 +1,7 @@
 "use client";
 
+import { Sparkles } from "lucide-react";
+
 import { useState, useEffect } from "react";
 import {
   Dialog,
@@ -75,6 +77,25 @@ export function HardwareModal({
   const [categories, setCategories] = useState<string[]>(CATEGORIES);
   const [addingNewStation, setAddingNewStation] = useState(false);
   const [serialConflict, setSerialConflict] = useState<string | null>(null);
+  const [nextNamesByCategory, setNextNamesByCategory] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!open) return;
+    fetch("/api/reports/analytics", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d?.last_machine_names) return;
+        const map: Record<string, string> = {};
+        for (const row of d.last_machine_names as Array<{
+          category: string;
+          suggested_next_name: string | null;
+        }>) {
+          if (row.suggested_next_name) map[row.category.toLowerCase()] = row.suggested_next_name;
+        }
+        setNextNamesByCategory(map);
+      })
+      .catch(() => {});
+  }, [open]);
 
   const [form, setForm] = useState({
     purchase_id: "",
@@ -95,6 +116,8 @@ export function HardwareModal({
     status: "Active",
     comments: "",
   });
+
+  const suggestedMachineName = nextNamesByCategory[(form.category || "").toLowerCase()] || null;
 
   useEffect(() => {
     if (!open) return;
@@ -370,7 +393,20 @@ export function HardwareModal({
                 )}
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium text-slate-700">Machine / Asset Name</Label>
+                <div className="flex items-center justify-between gap-1">
+                  <Label className="text-xs font-medium text-slate-700">Machine / Asset Name</Label>
+                  {suggestedMachineName && (
+                    <button
+                      type="button"
+                      onClick={() => updateField("machine_name", suggestedMachineName)}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-dvla-green hover:underline cursor-pointer"
+                      title={`Use next sequential name: ${suggestedMachineName}`}
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      Use {suggestedMachineName}
+                    </button>
+                  )}
+                </div>
                 <Input
                   value={form.machine_name}
                   onChange={(e) => updateField("machine_name", e.target.value)}

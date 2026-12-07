@@ -33,8 +33,10 @@ import {
   MapPin,
   ArrowUpDown,
   ArrowRightLeft,
+  UserCheck,
   RotateCcw,
   FileSpreadsheet,
+  FileText,
   Eye,
 } from "lucide-react";
 import { HardwareModal, HardwareRecord } from "@/components/HardwareModal";
@@ -146,7 +148,10 @@ function InventoryContent() {
   const [transferState, setTransferState] = useState<{
     ids: number[];
     label: string;
-    mode: "transfer" | "return_to_store";
+    mode: "transfer" | "user_transfer" | "return_to_store";
+    currentCustodian?: string | null;
+    currentStation?: string | null;
+    currentMachineName?: string | null;
   } | null>(null);
   const [receipt, setReceipt] = useState<HandoverReceiptData | null>(null);
 
@@ -669,6 +674,49 @@ function InventoryContent() {
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
+                onClick={() => {
+                  const selectedRows = records.filter((r) => selectedIds.includes(r.id));
+                  if (selectedRows.length === 0) return;
+                  const first = selectedRows[0];
+                  setReceipt({
+                    ref_number: `DVLA-DEP-${Date.now().toString().slice(-6)}`,
+                    type: "Hardware Deployment Form",
+                    date: new Date().toISOString(),
+                    issued_by: "",
+                    destination_station: first.station_name || "HEADQUARTERS",
+                    received_by: first.received_by || first.assigned_to || "",
+                    assigned_to: first.assigned_to || "",
+                    notes: "",
+                    items: selectedRows.map((r) => ({
+                      id: r.id,
+                      item_name: r.item_name,
+                      specification: r.specification,
+                      serial_number: r.serial_number,
+                      machine_name: r.machine_name,
+                      category: r.category,
+                      quantity: r.quantity_distributed || r.quantity_purchased || 1,
+                    })),
+                  });
+                }}
+                className="h-7 text-xs bg-white hover:bg-slate-100 text-slate-900 font-semibold gap-1"
+              >
+                <FileText className="h-3 w-3 text-dvla-green" /> Deployment Form ({selectedIds.length})
+              </Button>
+              <Button
+                size="sm"
+                onClick={() =>
+                  setTransferState({
+                    ids: selectedIds,
+                    label: `${selectedIds.length} selected hardware asset(s)`,
+                    mode: "user_transfer",
+                  })
+                }
+                className="h-7 text-xs bg-white hover:bg-emerald-50 text-dvla-green font-semibold gap-1"
+              >
+                <UserCheck className="h-3 w-3" /> Transfer to User
+              </Button>
+              <Button
+                size="sm"
                 onClick={() =>
                   setTransferState({
                     ids: selectedIds,
@@ -976,12 +1024,15 @@ function InventoryContent() {
             ids: [rec.id],
             label: `${rec.item_name}${rec.serial_number ? ` (S/N: ${rec.serial_number})` : ""}`,
             mode,
+            currentCustodian: rec.assigned_to || rec.received_by,
+            currentStation: rec.station_name,
+            currentMachineName: rec.machine_name,
           })
         }
         onUpdated={loadData}
       />
 
-      {/* Station Transfer / Return to Store Modal */}
+      {/* User / Station Transfer / Return to Store Modal */}
       {transferState && (
         <TransferModal
           open={Boolean(transferState)}
@@ -989,6 +1040,21 @@ function InventoryContent() {
           itemIds={transferState.ids}
           summaryLabel={transferState.label}
           initialMode={transferState.mode}
+          currentCustodian={transferState.currentCustodian}
+          currentStation={transferState.currentStation}
+          currentMachineName={transferState.currentMachineName}
+          assets={records
+            .filter((r) => transferState.ids.includes(r.id))
+            .map((r) => ({
+              id: r.id,
+              item_name: r.item_name,
+              category: r.category,
+              machine_name: r.machine_name,
+              serial_number: r.serial_number,
+              specification: r.specification,
+              station_name: r.station_name,
+              comments: r.comments,
+            }))}
           onSuccess={(r) => {
             if (r) setReceipt(r);
             setSelectedIds([]);

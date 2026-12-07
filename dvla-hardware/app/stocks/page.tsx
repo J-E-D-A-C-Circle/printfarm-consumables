@@ -32,6 +32,7 @@ import {
   AlertTriangle,
   ArrowUpDown,
   FileSpreadsheet,
+  FileText,
   Eye,
 } from "lucide-react";
 import { BulkStockModal } from "@/components/BulkStockModal";
@@ -484,7 +485,36 @@ export default function UnusedStocksPage() {
         {canManage && selectedIds.length > 0 && (
           <div className="bg-dvla-green text-white rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className="font-medium">{selectedIds.length} unused device(s) selected</span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  const selectedRows = records.filter((r) => selectedIds.includes(r.id));
+                  if (selectedRows.length === 0) return;
+                  setReceipt({
+                    ref_number: `DVLA-DEP-${Date.now().toString().slice(-6)}`,
+                    type: "Hardware Deployment Form",
+                    date: new Date().toISOString(),
+                    issued_by: "",
+                    destination_station: "",
+                    received_by: "",
+                    assigned_to: "",
+                    notes: "",
+                    items: selectedRows.map((r) => ({
+                      id: r.id,
+                      item_name: r.item_name,
+                      specification: r.specification,
+                      serial_number: r.serial_number,
+                      machine_name: r.machine_name,
+                      category: r.category,
+                      quantity: r.quantity_remaining || r.quantity_purchased || 1,
+                    })),
+                  });
+                }}
+                className="h-7 text-xs bg-white hover:bg-slate-100 text-slate-900 font-semibold gap-1.5"
+              >
+                <FileText className="h-3 w-3 text-dvla-green" /> Deployment Form ({selectedIds.length})
+              </Button>
               <Button
                 size="sm"
                 onClick={openDistributeSelected}

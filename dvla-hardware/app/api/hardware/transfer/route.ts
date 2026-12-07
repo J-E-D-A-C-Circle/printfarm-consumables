@@ -5,6 +5,8 @@ import { logAudit, getClientIp } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 
+type TransferMode = "transfer" | "user_transfer" | "return_to_store";
+
 export async function POST(req: NextRequest) {
   try {
     const session = await getSessionFromRequest(req);
@@ -19,14 +21,31 @@ export async function POST(req: NextRequest) {
       ? [Number(body.id)]
       : [];
 
-    const mode: "transfer" | "return_to_store" =
-      body.mode === "return_to_store" ? "return_to_store" : "transfer";
-    const targetStationName =
+    const mode: TransferMode =
+      body.mode === "return_to_store"
+        ? "return_to_store"
+        : body.mode === "user_transfer"
+        ? "user_transfer"
+        : "transfer";
+
+    const requestedStationName =
       mode === "return_to_store"
         ? "Central Store"
         : String(body.station_name || "").trim();
+
     const receivedBy = body.received_by ? String(body.received_by).trim() : null;
     const assignedTo = body.assigned_to ? String(body.assigned_to).trim() : null;
+    const toUser = body.to_user ? String(body.to_user).trim() : null;
+    const toUserStaffId = body.to_user_staff_id ? String(body.to_user_staff_id).trim() : null;
+    const toUserDepartment = body.to_user_department ? String(body.to_user_department).trim() : null;
+    const toUserContact = body.to_user_contact ? String(body.to_user_contact).trim() : null;
+    const newMachineName = body.machine_name ? String(body.machine_name).trim() : null;
+    const deviceCondition = body.device_condition ? String(body.device_condition).trim() : null;
+    const accessories = Array.isArray(body.accessories)
+      ? body.accessories.map((a: unknown) => String(a).trim()).filter(Boolean).join(", ") || null
+      : body.accessories
+      ? String(body.accessories).trim()
+      : null;
     const notes = body.notes ? String(body.notes).trim() : null;
     const nextStatus =
       mode === "return_to_store"
@@ -36,8 +55,11 @@ export async function POST(req: NextRequest) {
     if (ids.length === 0) {
       return NextResponse.json({ error: "No hardware items selected." }, { status: 400 });
     }
-    if (!targetStationName) {
+    if (mode === "transfer" && !requestedStationName) {
       return NextResponse.json({ error: "Destination station is required." }, { status: 400 });
+    }
+    if (mode === "user_transfer" && !toUser) {
+      return NextResponse.json({ error: "New user full name is required." }, { status: 400 });
     }
 
     const validStatuses = ["Active", "In Store", "Reserved", "Faulty", "Replaced", "Reassigned"];
@@ -45,23 +67,35 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid status." }, { status: 400 });
     }
 
-    const result = await runTransaction(async () => {
+    const resolveStation = async (name: string) => {
       let station = await queryOne<{ id: number; name: string }>(
         `SELECT id, name FROM stations WHERE LOWER(name) = LOWER(?) LIMIT 1`,
-        [targetStationName]
+        [name]
       );
       if (!station) {
-        const stationType = /ultra/i.test(targetStationName)
+        const stationType = /ultra/i.test(name)
           ? "Ultra Station"
-          : targetStationName === "Central Store"
+          : name === "Central Store"
           ? "Head Office"
           : "District Station";
         const created = await execute(
           `INSERT INTO stations (name, station_type, is_active) VALUES (?, ?, 1)`,
-          [targetStationName, stationType]
+          [name, stationType]
         );
-        station = { id: created.insertId, name: targetStationName };
+        station = { id: created.insertId, name };
       }
+      return station;
+    };
+
+    // Format display label for assigned_to when transferring to a user with credentials
+    const formatNewAssignee = () => {
+      if (!toUser) return assignedTo;
+      const meta = [toUserStaffId, toUserDepartment].filter(Boolean).join(" • ");
+      return meta ? `${toUser} (${meta})` : toUser;
+    };
+
+    const result = await runTransaction(async () => {
+      let lastStationName = requestedStationName || "";
 
       const movedItems: Array<{
         id: number;
@@ -69,6 +103,8 @@ export async function POST(req: NextRequest) {
         serial_number: string | null;
         category: string;
         from_station: string;
+        from_user: string | null;
+        to_user: string | null;
         quantity: number;
       }> = [];
 
@@ -77,22 +113,49 @@ export async function POST(req: NextRequest) {
           id: number;
           item_name: string;
           serial_number: string | null;
+          machine_name: string | null;
           category: string;
+          station_id: number;
           station_name: string;
           status: string;
+          received_by: string | null;
+          assigned_to: string | null;
           quantity_purchased: number;
           comments: string | null;
         }>(
-          `SELECT id, item_name, serial_number, category, station_name, status, quantity_purchased, comments
+          `SELECT id, item_name, serial_number, machine_name, category, station_id, station_name,
+                  status, received_by, assigned_to, quantity_purchased, comments
            FROM hardware_items WHERE id = ?`,
           [id]
         );
         if (!existing) continue;
 
-        const mergedComments = notes
+        const targetStation = requestedStationName
+          ? await resolveStation(requestedStationName)
+          : { id: existing.station_id, name: existing.station_name };
+        lastStationName = targetStation.name;
+
+        const previousUser = existing.assigned_to || existing.received_by || "Unassigned";
+        const previousMachine = existing.machine_name || null;
+        const effectiveNewMachine = newMachineName || previousMachine;
+        const formattedAssignee =
+          mode === "user_transfer"
+            ? formatNewAssignee()
+            : mode === "return_to_store"
+            ? null
+            : assignedTo;
+
+        const traceNote =
+          mode === "user_transfer"
+            ? `User Handover: ${previousUser} → ${toUser}${toUserStaffId ? ` [ID: ${toUserStaffId}]` : ""}${
+                toUserDepartment ? ` (${toUserDepartment})` : ""
+              }${notes ? ` — ${notes}` : ""}`
+            : notes;
+
+        const mergedComments = traceNote
           ? existing.comments
-            ? `${existing.comments} | ${notes}`
-            : notes
+            ? `${existing.comments} | ${traceNote}`
+            : traceNote
           : existing.comments;
 
         if (mode === "return_to_store") {
@@ -109,7 +172,41 @@ export async function POST(req: NextRequest) {
               updated_by = ?,
               updated_at = datetime('now')
             WHERE id = ?`,
-            [station.id, station.name, receivedBy || session.name, mergedComments, session.id, id]
+            [
+              targetStation.id,
+              targetStation.name,
+              receivedBy || session.name,
+              mergedComments,
+              session.id,
+              id,
+            ]
+          );
+        } else if (mode === "user_transfer") {
+          await execute(
+            `UPDATE hardware_items SET
+              station_id = ?,
+              station_name = ?,
+              machine_name = COALESCE(?, machine_name),
+              quantity_distributed = quantity_purchased,
+              quantity_remaining = 0,
+              status = ?,
+              received_by = ?,
+              assigned_to = ?,
+              comments = ?,
+              updated_by = ?,
+              updated_at = datetime('now')
+            WHERE id = ?`,
+            [
+              targetStation.id,
+              targetStation.name,
+              newMachineName,
+              nextStatus,
+              receivedBy || toUser,
+              formattedAssignee,
+              mergedComments,
+              session.id,
+              id,
+            ]
           );
         } else {
           await execute(
@@ -125,25 +222,54 @@ export async function POST(req: NextRequest) {
               updated_by = ?,
               updated_at = datetime('now')
             WHERE id = ?`,
-            [station.id, station.name, nextStatus, receivedBy, assignedTo, mergedComments, session.id, id]
+            [
+              targetStation.id,
+              targetStation.name,
+              nextStatus,
+              receivedBy,
+              assignedTo,
+              mergedComments,
+              session.id,
+              id,
+            ]
           );
         }
+
+        const movementAction =
+          mode === "return_to_store"
+            ? "RETURN_TO_STORE"
+            : mode === "user_transfer"
+            ? "USER_TRANSFER"
+            : "TRANSFER";
 
         await execute(
           `INSERT INTO hardware_movements (
             hardware_id, action, from_station, to_station, from_status, to_status,
-            quantity, received_by, assigned_to, notes, performed_by
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            quantity, received_by, assigned_to,
+            from_user, to_user, to_user_staff_id, to_user_department, to_user_contact,
+            from_machine_name, to_machine_name,
+            device_condition, accessories,
+            notes, performed_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             id,
-            mode === "return_to_store" ? "RETURN_TO_STORE" : "TRANSFER",
+            movementAction,
             existing.station_name,
-            station.name,
+            targetStation.name,
             existing.status,
             nextStatus,
             existing.quantity_purchased,
-            receivedBy,
-            assignedTo,
+            mode === "user_transfer" ? receivedBy || toUser : receivedBy,
+            formattedAssignee,
+            previousUser,
+            mode === "user_transfer" ? toUser : assignedTo || receivedBy || null,
+            mode === "user_transfer" ? toUserStaffId : null,
+            mode === "user_transfer" ? toUserDepartment : null,
+            mode === "user_transfer" ? toUserContact : null,
+            previousMachine,
+            effectiveNewMachine,
+            deviceCondition,
+            accessories,
             notes,
             session.name,
           ]
@@ -155,22 +281,36 @@ export async function POST(req: NextRequest) {
           serial_number: existing.serial_number,
           category: existing.category,
           from_station: existing.station_name,
+          from_user: previousUser,
+          to_user: mode === "user_transfer" ? toUser : assignedTo,
           quantity: existing.quantity_purchased,
         });
       }
 
-      return { station, movedItems };
+      return { stationName: lastStationName, movedItems };
     });
 
     await logAudit({
       userId: session.id,
       userName: session.name,
-      action: mode === "return_to_store" ? "RETURN_TO_STORE" : "TRANSFER_HARDWARE",
+      action:
+        mode === "return_to_store"
+          ? "RETURN_TO_STORE"
+          : mode === "user_transfer"
+          ? "USER_TRANSFER_HARDWARE"
+          : "TRANSFER_HARDWARE",
       tableName: "hardware_items",
+      recordId: ids.length === 1 ? ids[0] : null,
       newValues: {
         ids,
-        target_station: result.station.name,
+        mode,
+        target_station: result.stationName,
         status: nextStatus,
+        to_user: toUser,
+        to_user_staff_id: toUserStaffId,
+        to_user_department: toUserDepartment,
+        to_user_contact: toUserContact,
+        new_machine_name: newMachineName,
         received_by: receivedBy,
         assigned_to: assignedTo,
         notes,
@@ -178,20 +318,35 @@ export async function POST(req: NextRequest) {
       ipAddress: getClientIp(req.headers),
     });
 
-    const refNumber = `DVLA-${mode === "return_to_store" ? "RET" : "TRF"}-${Date.now().toString().slice(-6)}`;
+    const prefix = mode === "return_to_store" ? "RET" : mode === "user_transfer" ? "USR" : "TRF";
+    const refNumber = `DVLA-${prefix}-${Date.now().toString().slice(-6)}`;
 
     return NextResponse.json({
       success: true,
       affected: result.movedItems.length,
-      station_name: result.station.name,
+      station_name: result.stationName,
       receipt: {
         ref_number: refNumber,
-        type: mode === "return_to_store" ? "Return to Store" : "Station Transfer",
+        type:
+          mode === "return_to_store"
+            ? "Return to Store"
+            : mode === "user_transfer"
+            ? "User-to-User Transfer"
+            : "Station Transfer",
         date: new Date().toISOString(),
         issued_by: session.name,
-        destination_station: result.station.name,
-        received_by: receivedBy || "",
-        assigned_to: assignedTo || "",
+        destination_station: result.stationName,
+        from_user:
+          result.movedItems.length === 1
+            ? result.movedItems[0].from_user || ""
+            : Array.from(new Set(result.movedItems.map((m) => m.from_user).filter(Boolean))).join(", "),
+        received_by: receivedBy || toUser || "",
+        assigned_to:
+          mode === "user_transfer"
+            ? [toUser, toUserStaffId, toUserDepartment, toUserContact].filter(Boolean).join(" • ")
+            : assignedTo || "",
+        device_condition: deviceCondition || "",
+        accessories: accessories || "",
         notes: notes || "",
         items: result.movedItems,
       },

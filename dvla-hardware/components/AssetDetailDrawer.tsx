@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { HardwareRecord } from "@/components/HardwareModal";
+import { HandoverReceiptData, HandoverReceiptModal } from "@/components/HandoverReceiptModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { gooeyToast } from "@/components/ui/gooey-toast";
@@ -12,11 +13,13 @@ import {
   Barcode,
   Calendar,
   User,
+  UserCheck,
   Truck,
   ArrowRightLeft,
   RotateCcw,
   AlertTriangle,
   Printer,
+  FileText,
   Clock,
   Loader2,
   CheckCircle2,
@@ -32,6 +35,15 @@ interface MovementRow {
   quantity: number;
   received_by: string | null;
   assigned_to: string | null;
+  from_user?: string | null;
+  to_user?: string | null;
+  to_user_staff_id?: string | null;
+  to_user_department?: string | null;
+  to_user_contact?: string | null;
+  from_machine_name?: string | null;
+  to_machine_name?: string | null;
+  device_condition?: string | null;
+  accessories?: string | null;
   notes: string | null;
   performed_by: string | null;
   created_at: string;
@@ -41,7 +53,7 @@ interface AssetDetailDrawerProps {
   record: HardwareRecord | null;
   onClose: () => void;
   canManage?: boolean;
-  onTransfer?: (record: HardwareRecord, mode: "transfer" | "return_to_store") => void;
+  onTransfer?: (record: HardwareRecord, mode: "transfer" | "user_transfer" | "return_to_store") => void;
   onUpdated?: () => void;
 }
 
@@ -117,6 +129,7 @@ export function AssetDetailDrawer({
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [deploymentForm, setDeploymentForm] = useState<HandoverReceiptData | null>(null);
 
   useEffect(() => {
     if (!record) return;
@@ -197,8 +210,50 @@ export function AssetDetailDrawer({
               <Printer className="h-3.5 w-3.5 text-dvla-green" /> Print Asset Tag
             </Button>
 
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                setDeploymentForm({
+                  ref_number: `DVLA-DEP-${record.id}`,
+                  type: "Hardware Deployment Form",
+                  date: new Date().toISOString(),
+                  issued_by: "",
+                  destination_station: record.station_name,
+                  received_by: record.received_by || record.assigned_to || "",
+                  assigned_to: record.assigned_to || "",
+                  notes: record.comments || "",
+                  items: [
+                    {
+                      id: record.id,
+                      item_name: record.item_name,
+                      specification: record.specification,
+                      serial_number: record.serial_number,
+                      machine_name: record.machine_name,
+                      category: record.category,
+                      quantity: record.quantity_distributed || record.quantity_purchased || 1,
+                    },
+                  ],
+                })
+              }
+              className="h-8 text-xs border-slate-200 gap-1.5"
+            >
+              <FileText className="h-3.5 w-3.5 text-dvla-green" /> Deployment Form
+            </Button>
+
             {canManage && onTransfer && (
               <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    onClose();
+                    onTransfer(record, "user_transfer");
+                  }}
+                  className="h-8 text-xs border-emerald-200 bg-emerald-50/60 text-dvla-green hover:bg-emerald-100 gap-1.5"
+                >
+                  <UserCheck className="h-3.5 w-3.5 text-dvla-green" /> Transfer User
+                </Button>
                 <Button
                   size="sm"
                   variant="outline"
@@ -332,11 +387,69 @@ export function AssetDetailDrawer({
               <div className="relative pl-4 border-l-2 border-slate-200 space-y-4">
                 {movements.map((m) => (
                   <div key={m.id} className="relative text-xs">
-                    <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full bg-dvla-green ring-4 ring-white" />
+                    <span
+                      className={`absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-white ${
+                        m.action === "USER_TRANSFER" ? "bg-amber-500" : "bg-dvla-green"
+                      }`}
+                    />
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-slate-800">{m.action.replace(/_/g, " ")}</span>
                       <span className="text-[10px] text-slate-400 font-mono">{m.created_at}</span>
                     </div>
+
+                    {/* User-to-User Trace Mapping */}
+                    {(m.from_user || m.to_user) && (
+                      <div className="mt-1 rounded-lg bg-emerald-50/70 border border-emerald-200/80 px-2.5 py-1.5 text-[11px] text-slate-800">
+                        <div className="font-medium">
+                          <span className="text-slate-500">{m.from_user || "Unassigned"}</span>
+                          <span className="mx-1.5 text-dvla-green font-bold">→</span>
+                          <strong className="text-dvla-green">{m.to_user || m.assigned_to || "—"}</strong>
+                        </div>
+                        {(m.to_user_staff_id || m.to_user_department || m.to_user_contact) && (
+                          <div className="flex flex-wrap gap-1.5 mt-1 text-[10px]">
+                            {m.to_user_staff_id && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-emerald-200 font-mono text-slate-700">
+                                ID: {m.to_user_staff_id}
+                              </span>
+                            )}
+                            {m.to_user_department && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-slate-700">
+                                Dept: {m.to_user_department}
+                              </span>
+                            )}
+                            {m.to_user_contact && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-slate-700">
+                                {m.to_user_contact}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Condition & Accessories */}
+                    {(m.device_condition || m.accessories) && (
+                      <div className="flex flex-wrap gap-1.5 mt-1 text-[10px]">
+                        {m.device_condition && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 font-semibold">
+                            Condition: {m.device_condition}
+                          </span>
+                        )}
+                        {m.accessories && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200 text-slate-700">
+                            Accessories: {m.accessories}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Machine Name Change Trace */}
+                    {m.from_machine_name && m.to_machine_name && m.from_machine_name !== m.to_machine_name && (
+                      <div className="text-[10px] font-mono text-indigo-700 mt-1">
+                        Machine: {m.from_machine_name} → <strong>{m.to_machine_name}</strong>
+                      </div>
+                    )}
+
                     <div className="text-[11px] text-slate-600 mt-0.5">
                       {m.from_station ? `${m.from_station} → ` : ""}
                       <strong>{m.to_station || "—"}</strong>
@@ -348,9 +461,9 @@ export function AssetDetailDrawer({
                     </div>
                     {(m.received_by || m.assigned_to || m.performed_by) && (
                       <div className="text-[10px] text-slate-400 mt-0.5">
-                        {m.performed_by ? `By ${m.performed_by}` : ""}
+                        {m.performed_by ? `Logged by ${m.performed_by}` : ""}
                         {m.received_by ? ` • Received: ${m.received_by}` : ""}
-                        {m.assigned_to ? ` • Assigned: ${m.assigned_to}` : ""}
+                        {m.assigned_to && !m.to_user ? ` • Assigned: ${m.assigned_to}` : ""}
                       </div>
                     )}
                     {m.notes && <div className="text-[11px] text-amber-700 mt-0.5">“{m.notes}”</div>}
@@ -361,6 +474,7 @@ export function AssetDetailDrawer({
           </div>
         </div>
       </div>
+      <HandoverReceiptModal receipt={deploymentForm} onClose={() => setDeploymentForm(null)} />
     </div>
   );
 }

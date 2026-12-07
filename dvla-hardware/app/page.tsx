@@ -129,7 +129,7 @@ export default function Dashboard() {
   const [drawerRecord, setDrawerRecord] = useState<HardwareRecord | null>(null);
   const [transferTarget, setTransferTarget] = useState<{
     record: HardwareRecord;
-    mode: "transfer" | "return_to_store";
+    mode: "transfer" | "user_transfer" | "return_to_store";
   } | null>(null);
   const [receipt, setReceipt] = useState<HandoverReceiptData | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -708,6 +708,23 @@ export default function Dashboard() {
             transferTarget.record.serial_number ? ` (S/N: ${transferTarget.record.serial_number})` : ""
           }`}
           initialMode={transferTarget.mode}
+          currentCustodian={transferTarget.record.assigned_to || transferTarget.record.received_by}
+          currentStation={transferTarget.record.station_name}
+          currentMachineName={transferTarget.record.machine_name}
+          currentCategory={transferTarget.record.category}
+          currentNotes={transferTarget.record.comments}
+          assets={[
+            {
+              id: transferTarget.record.id,
+              item_name: transferTarget.record.item_name,
+              category: transferTarget.record.category,
+              machine_name: transferTarget.record.machine_name,
+              serial_number: transferTarget.record.serial_number,
+              specification: transferTarget.record.specification,
+              station_name: transferTarget.record.station_name,
+              comments: transferTarget.record.comments,
+            },
+          ]}
           onSuccess={(r) => {
             if (r) setReceipt(r);
             loadDashboard();
