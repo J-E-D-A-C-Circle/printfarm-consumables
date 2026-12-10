@@ -12,6 +12,7 @@ export async function GET(req: NextRequest) {
     const station = (searchParams.get("station") || "").trim();
     const stationType = (searchParams.get("stationType") || "").trim();
     const category = (searchParams.get("category") || "").trim();
+    const department = (searchParams.get("department") || "").trim();
     const status = (searchParams.get("status") || "").trim();
     const supplier = (searchParams.get("supplier") || "").trim();
     const dateFrom = (searchParams.get("dateFrom") || "").trim();
@@ -54,9 +55,10 @@ export async function GET(req: NextRequest) {
         h.supplier_name LIKE ? OR
         h.received_by LIKE ? OR
         h.assigned_to LIKE ? OR
+        h.department LIKE ? OR
         h.comments LIKE ?
       )`);
-      params.push(like, like, like, like, like, like, like, like, like, like);
+      params.push(like, like, like, like, like, like, like, like, like, like, like);
     }
 
     if (station && station !== "all") {
@@ -72,6 +74,11 @@ export async function GET(req: NextRequest) {
     if (category && category !== "all") {
       where.push(`h.category = ?`);
       params.push(category);
+    }
+
+    if (department && department !== "all") {
+      where.push(`LOWER(TRIM(COALESCE(h.department, ''))) = LOWER(?)`);
+      params.push(department);
     }
 
     if (status && status !== "all") {
@@ -216,6 +223,7 @@ export async function POST(req: NextRequest) {
     const purchaseDate = body.purchase_date ? String(body.purchase_date).trim() : null;
     const receivedBy = body.received_by ? String(body.received_by).trim() : null;
     const assignedTo = body.assigned_to ? String(body.assigned_to).trim() : null;
+    const department = body.department ? String(body.department).trim() : null;
     const status = String(body.status || "Active").trim();
     const comments = body.comments ? String(body.comments).trim() : null;
 
@@ -241,9 +249,9 @@ export async function POST(req: NextRequest) {
         purchase_id, station_id, station_name, category, item_name,
         specification, serial_number, machine_name,
         quantity_purchased, quantity_distributed, quantity_remaining, unit,
-        supplier_name, purchase_date, received_by, assigned_to, status, comments,
+        supplier_name, purchase_date, received_by, assigned_to, department, status, comments,
         created_by, updated_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         purchaseId,
         station.id,
@@ -261,6 +269,7 @@ export async function POST(req: NextRequest) {
         purchaseDate,
         receivedBy,
         assignedTo,
+        department,
         status,
         comments,
         session.id,
@@ -381,6 +390,7 @@ export async function PATCH(req: NextRequest) {
         purchase_date = ?,
         received_by = ?,
         assigned_to = ?,
+        department = ?,
         status = ?,
         comments = ?,
         updated_by = ?,
@@ -403,6 +413,7 @@ export async function PATCH(req: NextRequest) {
         body.purchase_date ? String(body.purchase_date).trim() : null,
         body.received_by ? String(body.received_by).trim() : null,
         body.assigned_to ? String(body.assigned_to).trim() : null,
+        body.department !== undefined ? (body.department ? String(body.department).trim() : null) : existing.department,
         nextStatus,
         body.comments ? String(body.comments).trim() : null,
         session.id,

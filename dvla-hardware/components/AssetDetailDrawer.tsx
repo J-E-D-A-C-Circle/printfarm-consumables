@@ -353,6 +353,10 @@ export function AssetDetailDrawer({
               <span className="text-[10px] text-slate-400 uppercase block">Assigned To</span>
               <div className="text-slate-700 mt-0.5">{record.assigned_to || "—"}</div>
             </div>
+            <div className="col-span-2">
+              <span className="text-[10px] text-slate-400 uppercase block">Department</span>
+              <div className="text-slate-800 font-medium mt-0.5">{record.department || "—"}</div>
+            </div>
             <div className="col-span-2 pt-2 border-t border-slate-200/70 flex items-center justify-between">
               <span className="text-[11px] text-slate-500">Quantities (Pur / Dist / Rem)</span>
               <span className="font-mono font-semibold text-slate-800">

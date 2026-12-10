@@ -39,6 +39,7 @@ export interface HardwareRecord {
   purchase_date: string | null;
   received_by: string | null;
   assigned_to: string | null;
+  department?: string | null;
   status: string;
   comments: string | null;
 }
@@ -75,6 +76,7 @@ export function HardwareModal({
   const [saving, setSaving] = useState(false);
   const [stations, setStations] = useState<StationComboboxOption[]>([]);
   const [categories, setCategories] = useState<string[]>(CATEGORIES);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [addingNewStation, setAddingNewStation] = useState(false);
   const [serialConflict, setSerialConflict] = useState<string | null>(null);
   const [nextNamesByCategory, setNextNamesByCategory] = useState<Record<string, string>>({});
@@ -113,6 +115,7 @@ export function HardwareModal({
     purchase_date: new Date().toISOString().slice(0, 10),
     received_by: "",
     assigned_to: "",
+    department: "",
     status: "Active",
     comments: "",
   });
@@ -124,8 +127,9 @@ export function HardwareModal({
     Promise.all([
       fetch("/api/stations", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/categories", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/departments", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
     ])
-      .then(([stData, catData]) => {
+      .then(([stData, catData, deptData]) => {
         if (stData?.data) {
           setStations(
             stData.data.map((s: { name: string; station_type?: string; total_units?: number }) => ({
@@ -136,6 +140,7 @@ export function HardwareModal({
           );
         }
         if (catData?.data?.length) setCategories(catData.data.map((c: { name: string }) => c.name));
+        if (deptData?.data?.length) setDepartments(deptData.data.map((d: { name: string }) => d.name));
       })
       .catch(() => {});
 
@@ -156,6 +161,7 @@ export function HardwareModal({
         purchase_date: record.purchase_date || "",
         received_by: record.received_by || "",
         assigned_to: record.assigned_to || "",
+        department: record.department || "",
         status: record.status || "Active",
         comments: record.comments || "",
       });
@@ -177,6 +183,7 @@ export function HardwareModal({
         purchase_date: new Date().toISOString().slice(0, 10),
         received_by: "",
         assigned_to: "",
+        department: "",
         status: "Active",
         comments: "",
       });
@@ -269,7 +276,7 @@ export function HardwareModal({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-white p-0 gap-0">
+      <DialogContent className="sm:max-w-3xl w-[95vw] max-h-[90vh] overflow-y-auto bg-white p-0 gap-0">
         <DialogHeader className="px-6 pt-5 pb-4 border-b border-slate-100">
           <DialogTitle className="text-base font-semibold text-slate-900">
             {isEdit ? "Edit Hardware Asset" : "Add Hardware Asset"}
@@ -393,26 +400,24 @@ export function HardwareModal({
                 )}
               </div>
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-1">
-                  <Label className="text-xs font-medium text-slate-700">Machine / Asset Name</Label>
-                  {suggestedMachineName && (
-                    <button
-                      type="button"
-                      onClick={() => updateField("machine_name", suggestedMachineName)}
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-dvla-green hover:underline cursor-pointer"
-                      title={`Use next sequential name: ${suggestedMachineName}`}
-                    >
-                      <Sparkles className="h-3 w-3" />
-                      Use {suggestedMachineName}
-                    </button>
-                  )}
-                </div>
+                <Label className="text-xs font-medium text-slate-700">Machine / Asset Name</Label>
                 <Input
                   value={form.machine_name}
                   onChange={(e) => updateField("machine_name", e.target.value)}
                   placeholder="e.g. WKS-WS580_DVLA"
                   className="h-9 text-xs bg-white font-mono"
                 />
+                {suggestedMachineName && form.machine_name !== suggestedMachineName && (
+                  <button
+                    type="button"
+                    onClick={() => updateField("machine_name", suggestedMachineName)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-dvla-green hover:underline cursor-pointer"
+                    title={`Use next sequential name: ${suggestedMachineName}`}
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0" />
+                    <span>Next: <strong className="font-mono">{suggestedMachineName}</strong></span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -503,7 +508,25 @@ export function HardwareModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-slate-700">Department</Label>
+                <select
+                  value={form.department}
+                  onChange={(e) => updateField("department", e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-dvla-green/20"
+                >
+                  <option value="">Select department...</option>
+                  {departments.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                  {form.department && !departments.includes(form.department) && (
+                    <option value={form.department}>{form.department}</option>
+                  )}
+                </select>
+              </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium text-slate-700">Received By</Label>
                 <Input

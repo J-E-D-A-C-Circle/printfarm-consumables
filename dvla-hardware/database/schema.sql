@@ -46,6 +46,13 @@ CREATE TABLE IF NOT EXISTS hardware_categories (
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS departments (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name        VARCHAR(150) NOT NULL UNIQUE,
+  is_active   TINYINT(1) NOT NULL DEFAULT 1,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS hardware_items (
   id                   INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   purchase_id          VARCHAR(50) DEFAULT NULL,
@@ -64,6 +71,7 @@ CREATE TABLE IF NOT EXISTS hardware_items (
   purchase_date        VARCHAR(30) DEFAULT NULL,
   received_by          VARCHAR(200) DEFAULT NULL,
   assigned_to          VARCHAR(200) DEFAULT NULL,
+  department           VARCHAR(150) DEFAULT NULL,
   status               ENUM('Active','In Store','Reserved','Faulty','Replaced','Reassigned') NOT NULL DEFAULT 'Active',
   comments             TEXT DEFAULT NULL,
   created_by           INT UNSIGNED DEFAULT NULL,

@@ -110,6 +110,7 @@ function InventoryContent() {
   const [selectedStation, setSelectedStation] = useState(searchParams.get("station") || "all");
   const [selectedStationType, setSelectedStationType] = useState("all");
   const [selectedCategory, setSelectedCategory] = useState(searchParams.get("category") || "all");
+  const [selectedDepartment, setSelectedDepartment] = useState(searchParams.get("department") || "all");
   const [selectedStatus, setSelectedStatus] = useState(searchParams.get("status") || "all");
   const [selectedSupplier, setSelectedSupplier] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
@@ -125,6 +126,7 @@ function InventoryContent() {
   const [records, setRecords] = useState<HardwareRecord[]>([]);
   const [stations, setStations] = useState<StationOption[]>([]);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [suppliers, setSuppliers] = useState<string[]>([]);
   const [summary, setSummary] = useState<SummaryMetrics>({
     total_records: 0,
@@ -171,9 +173,10 @@ function InventoryContent() {
   // Fetch static dropdown options (stations + dynamic CMS categories) once
   const loadMeta = useCallback(async () => {
     try {
-      const [stRes, catRes] = await Promise.all([
+      const [stRes, catRes, deptRes] = await Promise.all([
         fetch("/api/stations", { cache: "no-store" }),
         fetch("/api/categories", { cache: "no-store" }),
+        fetch("/api/departments", { cache: "no-store" }),
       ]);
       if (stRes.ok) {
         const d = await stRes.json();
@@ -183,6 +186,12 @@ function InventoryContent() {
         const d = await catRes.json();
         if (d.data?.length) {
           setCategories(d.data.map((c: { name: string }) => c.name));
+        }
+      }
+      if (deptRes.ok) {
+        const d = await deptRes.json();
+        if (d.data?.length) {
+          setDepartments(d.data.map((x: { name: string }) => x.name));
         }
       }
     } catch {
@@ -201,6 +210,7 @@ function InventoryContent() {
       if (selectedStation !== "all") params.set("station", selectedStation);
       if (selectedStationType !== "all") params.set("stationType", selectedStationType);
       if (selectedCategory !== "all") params.set("category", selectedCategory);
+      if (selectedDepartment !== "all") params.set("department", selectedDepartment);
       if (selectedStatus !== "all") params.set("status", selectedStatus);
       if (selectedSupplier !== "all") params.set("supplier", selectedSupplier);
       if (dateFrom) params.set("dateFrom", dateFrom);
@@ -220,6 +230,7 @@ function InventoryContent() {
       selectedStation,
       selectedStationType,
       selectedCategory,
+      selectedDepartment,
       selectedStatus,
       selectedSupplier,
       dateFrom,
@@ -255,6 +266,7 @@ function InventoryContent() {
     selectedStation,
     selectedStationType,
     selectedCategory,
+    selectedDepartment,
     selectedStatus,
     selectedSupplier,
     dateFrom,
@@ -283,6 +295,7 @@ function InventoryContent() {
     selectedStation !== "all" ||
     selectedStationType !== "all" ||
     selectedCategory !== "all" ||
+    selectedDepartment !== "all" ||
     selectedStatus !== "all" ||
     selectedSupplier !== "all" ||
     dateFrom !== "" ||
@@ -293,6 +306,7 @@ function InventoryContent() {
     setSelectedStation("all");
     setSelectedStationType("all");
     setSelectedCategory("all");
+    setSelectedDepartment("all");
     setSelectedStatus("all");
     setSelectedSupplier("all");
     setDateFrom("");
@@ -611,7 +625,23 @@ function InventoryContent() {
           </div>
 
           {showAdvancedFilters && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-slate-100">
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-slate-500">Department</label>
+                <select
+                  value={selectedDepartment}
+                  onChange={(e) => setSelectedDepartment(e.target.value)}
+                  className="w-full h-9 rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-700"
+                >
+                  <option value="all">All Departments ({departments.length})</option>
+                  {departments.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-slate-500">Station Type</label>
                 <select

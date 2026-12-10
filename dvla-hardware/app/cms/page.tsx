@@ -12,10 +12,14 @@ import {
   SlidersHorizontal,
   Megaphone,
   Layers,
+  Building,
   Truck,
   Users,
   Plus,
   Trash2,
+  Pencil,
+  Check,
+  X,
   Save,
   Loader2,
   UserPlus,
@@ -51,7 +55,7 @@ interface UserRow {
   last_login_at: string | null;
 }
 
-type CmsTab = "branding" | "categories" | "suppliers" | "users";
+type CmsTab = "branding" | "categories" | "departments" | "suppliers" | "users";
 
 export default function CmsPage() {
   const [activeTab, setActiveTab] = useState<CmsTab>("branding");
@@ -75,6 +79,13 @@ export default function CmsPage() {
   const [newCategory, setNewCategory] = useState("");
   const [addingCategory, setAddingCategory] = useState(false);
 
+  // Departments
+  const [departments, setDepartments] = useState<CategoryRow[]>([]);
+  const [newDepartment, setNewDepartment] = useState("");
+  const [addingDepartment, setAddingDepartment] = useState(false);
+  const [editingDeptId, setEditingDeptId] = useState<number | null>(null);
+  const [editDeptName, setEditDeptName] = useState("");
+
   // Suppliers
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
   const [newSupplierName, setNewSupplierName] = useState("");
@@ -96,9 +107,10 @@ export default function CmsPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [cmsRes, catRes, usrRes] = await Promise.all([
+      const [cmsRes, catRes, deptRes, usrRes] = await Promise.all([
         fetch("/api/cms", { cache: "no-store" }),
         fetch("/api/categories", { cache: "no-store" }),
+        fetch("/api/departments", { cache: "no-store" }),
         fetch("/api/users", { cache: "no-store" }),
       ]);
       if (cmsRes.ok) {
@@ -109,6 +121,10 @@ export default function CmsPage() {
       if (catRes.ok) {
         const d = await catRes.json();
         setCategories(d.data || []);
+      }
+      if (deptRes.ok) {
+        const d = await deptRes.json();
+        setDepartments(d.data || []);
       }
       if (usrRes.ok) {
         const d = await usrRes.json();
@@ -342,9 +358,59 @@ export default function CmsPage() {
     }
   };
 
+  const handleAddDepartment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDepartment.trim()) return;
+    setAddingDepartment(true);
+    try {
+      const res = await fetch("/api/departments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newDepartment.trim() }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Could not add department.");
+      gooeyToast.success("Department Added", { description: `${newDepartment.trim()} is now available.` });
+      setNewDepartment("");
+      await loadAll();
+    } catch (err) {
+      gooeyToast.error("Add Failed", { description: err instanceof Error ? err.message : "Error" });
+    } finally {
+      setAddingDepartment(false);
+    }
+  };
+
+  const handleRenameDepartment = async (id: number) => {
+    if (!editDeptName.trim()) return;
+    const res = await fetch("/api/departments", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, name: editDeptName.trim() }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      gooeyToast.success("Department Renamed", { description: `Updated to ${editDeptName.trim()}.` });
+      setEditingDeptId(null);
+      await loadAll();
+    } else {
+      gooeyToast.error("Rename Failed", { description: d.error || "Could not rename." });
+    }
+  };
+
+  const handleDeleteDepartment = async (dept: CategoryRow) => {
+    const res = await fetch(`/api/departments?id=${dept.id}`, { method: "DELETE" });
+    if (res.ok) {
+      gooeyToast.success("Department Removed", { description: `${dept.name} deactivated.` });
+      await loadAll();
+    } else {
+      gooeyToast.error("Remove Failed");
+    }
+  };
+
   const tabs: Array<{ id: CmsTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: "branding", label: "Branding & Notices", icon: Megaphone },
     { id: "categories", label: `Categories (${categories.length})`, icon: Layers },
+    { id: "departments", label: `Departments (${departments.length})`, icon: Building },
     { id: "suppliers", label: `Suppliers (${suppliers.length})`, icon: Truck },
     { id: "users", label: `Users & Roles (${users.length})`, icon: Users },
   ];
@@ -579,6 +645,120 @@ export default function CmsPage() {
                           </TableCell>
                         </TableRow>
                       ))}
+                    </TableBody>
+                  </Table>
+                </Card>
+              </div>
+            )}
+
+            {/* TAB 2B: DEPARTMENTS */}
+            {activeTab === "departments" && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <Card className="border-slate-200/80 bg-white shadow-none h-fit">
+                  <CardHeader>
+                    <CardTitle className="text-base">Add Department</CardTitle>
+                    <CardDescription className="text-xs">
+                      Add DVLA departments/units for hardware assignment and filtering.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={handleAddDepartment} className="space-y-3">
+                      <Input
+                        required
+                        value={newDepartment}
+                        onChange={(e) => setNewDepartment(e.target.value)}
+                        placeholder="e.g. Driver Licensing, IT & Systems"
+                        className="h-9 text-xs"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={addingDepartment}
+                        className="w-full bg-dvla-green hover:bg-dvla-green-light text-white text-xs h-9 gap-1.5"
+                      >
+                        {addingDepartment ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                        Add Department
+                      </Button>
+                    </form>
+                  </CardContent>
+                </Card>
+
+                <Card className="border-slate-200/80 bg-white shadow-none lg:col-span-2 overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-slate-50/70">
+                        <TableHead className="text-xs font-medium text-slate-600 px-4 py-3">Department Name</TableHead>
+                        <TableHead className="text-xs font-medium text-slate-600 px-4 py-3 text-center">Records</TableHead>
+                        <TableHead className="text-xs font-medium text-slate-600 px-4 py-3 text-center">Total Units</TableHead>
+                        <TableHead className="text-xs font-medium text-slate-600 px-4 py-3 text-right">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {departments.map((d) => {
+                        const isEditing = editingDeptId === d.id;
+                        return (
+                          <TableRow key={d.id} className="border-b border-slate-100 text-xs">
+                            <TableCell className="px-4 py-3 font-medium text-slate-800">
+                              {isEditing ? (
+                                <Input
+                                  value={editDeptName}
+                                  onChange={(e) => setEditDeptName(e.target.value)}
+                                  className="h-8 text-xs"
+                                  autoFocus
+                                />
+                              ) : (
+                                d.name
+                              )}
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-center text-slate-600">{d.record_count}</TableCell>
+                            <TableCell className="px-4 py-3 text-center font-semibold text-slate-800">{d.total_units}</TableCell>
+                            <TableCell className="px-4 py-3 text-right whitespace-nowrap">
+                              {isEditing ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleRenameDepartment(d.id)}
+                                    className="h-7 px-2 text-xs border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setEditingDeptId(null)}
+                                    className="h-7 px-2 text-xs border-slate-200"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              ) : (
+                                <div className="inline-flex items-center gap-1">
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                      setEditingDeptId(d.id);
+                                      setEditDeptName(d.name);
+                                    }}
+                                    className="h-7 px-2 text-xs border-slate-200 text-slate-600 hover:text-dvla-green"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleDeleteDepartment(d)}
+                                    className="h-7 px-2 text-xs border-slate-200 text-red-600 hover:bg-red-50"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
                 </Card>

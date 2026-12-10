@@ -61,6 +61,7 @@ export function TransferModal({
 }: TransferModalProps) {
   const [mode, setMode] = useState<TransferMode>(initialMode);
   const [stations, setStations] = useState<StationComboboxOption[]>([]);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [stationName, setStationName] = useState("");
   const [status, setStatus] = useState("Reassigned");
   const [receivedBy, setReceivedBy] = useState("");
@@ -103,6 +104,13 @@ export function TransferModal({
             count: s.total_units,
           }));
         setStations(list);
+      })
+      .catch(() => {});
+
+    fetch("/api/departments", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.data?.length) setDepartments(d.data.map((x: { name: string }) => x.name));
       })
       .catch(() => {});
   }, [open]);
@@ -349,11 +357,17 @@ export function TransferModal({
                   <div className="space-y-1.5">
                     <Label className="text-xs font-medium text-slate-700">Department / Unit</Label>
                     <Input
+                      list="dvla-hw-departments-list"
                       value={toUserDepartment}
                       onChange={(e) => setToUserDepartment(e.target.value)}
-                      placeholder="e.g. Licensing / IT / Accounts"
+                      placeholder="Select or type department..."
                       className="h-9 text-xs bg-white"
                     />
+                    <datalist id="dvla-hw-departments-list">
+                      {departments.map((d) => (
+                        <option key={d} value={d} />
+                      ))}
+                    </datalist>
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs font-medium text-slate-700">Phone / Official Email</Label>

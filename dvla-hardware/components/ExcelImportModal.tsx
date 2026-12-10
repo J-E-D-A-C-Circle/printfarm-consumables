@@ -11,22 +11,88 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { gooeyToast } from "@/components/ui/gooey-toast";
-import { Upload, FileSpreadsheet, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
-import * as XLSX from "xlsx-js-style";
+import {
+  Upload,
+  FileSpreadsheet,
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  ShieldCheck,
+  PlusCircle,
+  RefreshCw,
+  GitCompare,
+  Sparkles,
+  CopyX,
+} from "lucide-react";
+import {
+  parseHardwareWorkbook,
+  type ParsedHardwareRow,
+  type ParseWorkbookResult,
+} from "@/lib/hardware-excel-parser";
 
-interface ParsedImportRow {
-  item_name: string;
-  category: string;
-  specification: string;
-  serial_number: string;
-  machine_name: string;
-  supplier_name: string;
-  purchase_date: string;
-  purchase_id: string;
-  quantity: number;
-  isDuplicate?: boolean;
-  duplicateNote?: string;
+type SyncMode = "safe_sync" | "insert_new_only" | "overwrite_existing";
+
+interface DryRunResponse {
+  dryRun: true;
+  mode: SyncMode;
+  summary: {
+    totalParsed: number;
+    toInsert: number;
+    toEnrich: number;
+    toOverwrite: number;
+    unchanged: number;
+    conflicts: number;
+    intraFileDuplicates: number;
+    newStations: number;
+  };
+  newStations: string[];
+  samples: {
+    toInsert: {
+      rowNumber: number;
+      station_name: string;
+      department: string | null;
+      category: string;
+      item_name: string;
+      specification: string | null;
+      serial_number: string | null;
+      machine_name: string | null;
+      quantity_purchased: number;
+    }[];
+    toEnrich: {
+      rowNumber: number;
+      existingId: number;
+      item_name: string;
+      station_name: string;
+      serial_number: string | null;
+      machine_name: string | null;
+      fieldsToFill: string[];
+    }[];
+    conflicts: {
+      rowNumber: number;
+      matchedBy: string;
+      existingId: number;
+      serial_number: string | null;
+      item_name: string;
+      serverStation: string;
+      excelStation: string;
+      serverMachineName: string | null;
+      excelMachineName: string | null;
+      serverDepartment: string | null;
+      excelDepartment: string | null;
+      differences: string[];
+    }[];
+    intraFileDuplicates: {
+      rowNumber: number;
+      duplicateOfRow: number;
+      reason: string;
+      item_name: string;
+      station_name: string;
+      serial_number: string | null;
+      machine_name: string | null;
+    }[];
+  };
 }
 
 interface ExcelImportModalProps {
@@ -34,175 +100,156 @@ interface ExcelImportModalProps {
   onSuccess?: () => void;
 }
 
-function pickField(row: Record<string, unknown>, candidates: string[]): string {
-  const keys = Object.keys(row);
-  for (const cand of candidates) {
-    const match = keys.find((k) => k.toLowerCase().replace(/[^a-z0-9]/g, "").includes(cand));
-    if (match && row[match] !== undefined && row[match] !== null) {
-      return String(row[match]).trim();
-    }
-  }
-  return "";
-}
-
 export function ExcelImportModal({ children, onSuccess }: ExcelImportModalProps) {
   const [open, setOpen] = useState(false);
   const [fileName, setFileName] = useState("");
-  const [rows, setRows] = useState<ParsedImportRow[]>([]);
+  const [parsedResult, setParsedResult] = useState<ParseWorkbookResult | null>(null);
+  const [mode, setMode] = useState<SyncMode>("safe_sync");
+  const [preview, setPreview] = useState<DryRunResponse | null>(null);
+  const [activeTab, setActiveTab] = useState<"insert" | "enrich" | "conflicts" | "dups">("insert");
   const [checking, setChecking] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [skipDuplicates, setSkipDuplicates] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = async (file: File) => {
-    setFileName(file.name);
+  const runDryRun = async (rows: ParsedHardwareRow[], syncMode: SyncMode) => {
     setChecking(true);
     try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
-
-      const parsed: ParsedImportRow[] = raw
-        .map((r) => ({
-          item_name: pickField(r, ["itemname", "item", "product", "hardware", "model", "name"]),
-          category: pickField(r, ["category", "type"]) || "Desktop / AIO",
-          specification: pickField(r, ["spec", "description"]),
-          serial_number: pickField(r, ["serial", "sn"]),
-          machine_name: pickField(r, ["machine", "hostname", "assetname"]),
-          supplier_name: pickField(r, ["supplier", "vendor", "source"]) || "STORES(PROCUREMENT)",
-          purchase_date:
-            pickField(r, ["purchasedate", "date", "receiveddate"]) ||
-            new Date().toISOString().slice(0, 10),
-          purchase_id: pickField(r, ["purchaseid", "batch", "po"]),
-          quantity: Math.max(1, Number(pickField(r, ["qty", "quantity"]) || 1)),
-        }))
-        .filter((r) => r.item_name);
-
-      // Check intra-file and DB duplicates
-      const seen = new Set<string>();
-      const serials = parsed.map((p) => p.serial_number).filter(Boolean);
-      const dbDupsMap = new Map<string, string>();
-
-      if (serials.length > 0) {
-        const res = await fetch("/api/hardware/check-serials", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ serials }),
-        });
-        if (res.ok) {
-          const d = await res.json();
-          for (const dup of d.duplicates || []) {
-            dbDupsMap.set(
-              String(dup.serial_number).toLowerCase(),
-              `Exists at ${dup.station_name}`
-            );
-          }
-        }
-      }
-
-      const checked = parsed.map((p) => {
-        if (!p.serial_number) return p;
-        const lower = p.serial_number.toLowerCase();
-        if (dbDupsMap.has(lower)) {
-          return { ...p, isDuplicate: true, duplicateNote: dbDupsMap.get(lower) };
-        }
-        if (seen.has(lower)) {
-          return { ...p, isDuplicate: true, duplicateNote: "Duplicate in file" };
-        }
-        seen.add(lower);
-        return p;
+      const res = await fetch("/api/hardware/sync-import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows, mode: syncMode, dryRun: true }),
       });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not analyze spreadsheet.");
+      setPreview(data);
 
-      setRows(checked);
-      if (checked.length === 0) {
-        gooeyToast.error("No Valid Rows Found", {
-          description: "Make sure your sheet has an Item Name / Item column.",
-        });
-      }
-    } catch {
-      gooeyToast.error("Could Not Read File", { description: "Please upload a valid .xlsx or .csv file." });
+      // Automatically focus the most relevant tab
+      if (data.summary.toInsert > 0) setActiveTab("insert");
+      else if (data.summary.conflicts > 0) setActiveTab("conflicts");
+      else if (data.summary.toEnrich > 0) setActiveTab("enrich");
+      else setActiveTab("dups");
+    } catch (err) {
+      gooeyToast.error("Preview Failed", {
+        description: err instanceof Error ? err.message : "Could not analyze file against database.",
+      });
     } finally {
       setChecking(false);
     }
   };
 
-  const duplicateCount = rows.filter((r) => r.isDuplicate).length;
-  const rowsToImport = skipDuplicates ? rows.filter((r) => !r.isDuplicate) : rows;
+  const handleFile = async (file: File) => {
+    setFileName(file.name);
+    setChecking(true);
+    setPreview(null);
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = parseHardwareWorkbook(buf);
+      setParsedResult(parsed);
 
-  const handleImport = async () => {
-    if (rowsToImport.length === 0) return;
+      if (parsed.rows.length === 0) {
+        gooeyToast.error("No Valid Rows Found", {
+          description: "Make sure your sheet has hardware rows with Item Name, Serial Number, or Machine Name.",
+        });
+        setChecking(false);
+        return;
+      }
+
+      await runDryRun(parsed.rows, mode);
+    } catch {
+      gooeyToast.error("Could Not Read File", {
+        description: "Please upload a valid .xlsx, .xls, or .csv file.",
+      });
+      setChecking(false);
+    }
+  };
+
+  const handleModeChange = async (newMode: SyncMode) => {
+    setMode(newMode);
+    if (parsedResult && parsedResult.rows.length > 0) {
+      await runDryRun(parsedResult.rows, newMode);
+    }
+  };
+
+  const handleExecuteSync = async () => {
+    if (!parsedResult || parsedResult.rows.length === 0) return;
     setImporting(true);
     try {
-      // Group by item_name + category + specification + supplier_name for clean bulk stock-in
-      const groups = new Map<string, ParsedImportRow[]>();
-      for (const r of rowsToImport) {
-        const key = `${r.category}||${r.item_name}||${r.specification}||${r.supplier_name}||${r.purchase_date}`;
-        const list = groups.get(key) || [];
-        list.push(r);
-        groups.set(key, list);
-      }
-
-      let totalInserted = 0;
-      for (const groupRows of groups.values()) {
-        const head = groupRows[0];
-        const res = await fetch("/api/stocks", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            category: head.category,
-            item_name: head.item_name,
-            specification: head.specification,
-            supplier_name: head.supplier_name,
-            purchase_date: head.purchase_date,
-            allow_duplicates: !skipDuplicates,
-            items: groupRows.map((g) => ({
-              serial_number: g.serial_number,
-              machine_name: g.machine_name,
-              purchase_id: g.purchase_id,
-              quantity: g.quantity,
-            })),
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Import failed.");
-        totalInserted += Number(data.inserted || 0);
-      }
-
-      gooeyToast.success("Excel Import Complete", {
-        description: `Imported ${totalInserted} hardware record(s) into Central Store.`,
+      const res = await fetch("/api/hardware/sync-import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rows: parsedResult.rows,
+          mode,
+          dryRun: false,
+        }),
       });
-      setRows([]);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Sync failed.");
+
+      const parts: string[] = [];
+      if (data.inserted > 0) parts.push(`${data.inserted} new added`);
+      if (data.enriched > 0) parts.push(`${data.enriched} missing fields filled`);
+      if (data.overwritten > 0) parts.push(`${data.overwritten} updated (with trace)`);
+      if (data.unchanged > 0) parts.push(`${data.unchanged} existing preserved`);
+
+      gooeyToast.success("Hardware Sync Complete", {
+        description: parts.length > 0 ? parts.join(" • ") : "All records are already up to date.",
+      });
+
+      setParsedResult(null);
+      setPreview(null);
       setFileName("");
       setOpen(false);
       onSuccess?.();
     } catch (err) {
-      gooeyToast.error("Import Failed", {
-        description: err instanceof Error ? err.message : "Could not import rows.",
+      gooeyToast.error("Sync Failed", {
+        description: err instanceof Error ? err.message : "Could not sync hardware records.",
       });
     } finally {
       setImporting(false);
     }
   };
 
+  const resetModal = () => {
+    setParsedResult(null);
+    setPreview(null);
+    setFileName("");
+  };
+
+  const actionableCount = preview
+    ? preview.summary.toInsert +
+      (mode === "safe_sync"
+        ? preview.summary.toEnrich
+        : mode === "overwrite_existing"
+          ? preview.summary.toOverwrite
+          : 0)
+    : 0;
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) resetModal();
+      }}
+    >
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto bg-white">
+      <DialogContent className="sm:max-w-4xl w-[95vw] max-h-[92vh] overflow-y-auto bg-white">
         <DialogHeader>
           <DialogTitle className="text-slate-900 flex items-center gap-2">
             <FileSpreadsheet className="h-5 w-5 text-dvla-green" />
-            Import Hardware from Excel / CSV
+            Smart Excel Sync &amp; Import
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-500">
-            Upload an `.xlsx` or `.csv` procurement sheet. Columns like <strong>Item Name</strong>, <strong>Category</strong>, <strong>Specification</strong>, <strong>Serial Number</strong>, <strong>Machine Name</strong>, and <strong>Supplier</strong> are auto-detected.
+            Upload your updated <strong>DVLA Hardware Distribution</strong> workbook (multi-station blocks with merged cells) or a flat procurement spreadsheet. Existing server records are automatically deduplicated by <strong>Serial Number</strong> and <strong>Machine Name</strong> so manual server edits are protected.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 pt-1">
+          {/* File Drop Zone */}
           <div
             onClick={() => fileRef.current?.click()}
-            className="border-2 border-dashed border-slate-200 hover:border-dvla-green rounded-xl p-6 text-center cursor-pointer transition-colors bg-slate-50/50"
+            className="border-2 border-dashed border-slate-200 hover:border-dvla-green rounded-xl p-5 text-center cursor-pointer transition-colors bg-slate-50/60"
           >
             <input
               ref={fileRef}
@@ -216,97 +263,403 @@ export function ExcelImportModal({ children, onSuccess }: ExcelImportModalProps)
               }}
             />
             {checking ? (
-              <div className="text-xs text-slate-500">
+              <div className="text-xs text-slate-500 py-2">
                 <Loader2 className="h-6 w-6 animate-spin mx-auto text-dvla-green mb-2" />
-                Parsing spreadsheet and checking serial numbers...
+                Expanding merged cells, detecting stations, and comparing against live server records...
               </div>
             ) : (
               <>
-                <Upload className="h-7 w-7 mx-auto text-dvla-green mb-2" />
+                <Upload className="h-7 w-7 mx-auto text-dvla-green mb-1.5" />
                 <div className="text-xs font-medium text-slate-800">
-                  {fileName ? `Loaded: ${fileName}` : "Click to select an Excel (.xlsx) or CSV file"}
+                  {fileName ? `Loaded: ${fileName}` : "Click to select Excel (.xlsx) or CSV workbook"}
                 </div>
                 <div className="text-[11px] text-slate-400 mt-1">
-                  Up to 500 devices per upload • Automatic duplicate serial validation
+                  Supports full multi-station workbooks (Inward Purchases Log) &amp; flat sheets • Up to 5,000 rows
                 </div>
               </>
             )}
           </div>
 
-          {rows.length > 0 && (
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-3">
-                  <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> {rows.length - duplicateCount} ready
+          {/* Parsed Metadata Banner */}
+          {parsedResult && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="bg-white text-slate-700 border-slate-200 text-[10px]">
+                  Sheet: {parsedResult.sheetName}
+                </Badge>
+                <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">
+                  {parsedResult.format === "station_blocks"
+                    ? `Multi-Station Workbook (${parsedResult.stationsDetected.length} stations)`
+                    : "Flat Table Format"}
+                </Badge>
+                <span className="text-slate-600 font-medium">
+                  {parsedResult.rows.length} hardware rows parsed
+                </span>
+              </div>
+              {preview && preview.newStations.length > 0 && (
+                <span className="text-[11px] text-blue-700 font-medium">
+                  +{preview.newStations.length} new station(s) will be auto-created
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Sync Mode Selector */}
+          {parsedResult && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleModeChange("safe_sync")}
+                className={`text-left p-3 rounded-xl border transition-all ${
+                  mode === "safe_sync"
+                    ? "border-dvla-green bg-emerald-50/50 ring-1 ring-dvla-green/30"
+                    : "border-slate-200 hover:border-slate-300 bg-white"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <span className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 text-dvla-green" />
+                    Safe Sync
                   </span>
-                  {duplicateCount > 0 && (
-                    <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
-                      <AlertTriangle className="h-3.5 w-3.5" /> {duplicateCount} duplicate serial(s)
-                    </span>
-                  )}
+                  <Badge className="bg-dvla-green text-white text-[9px] px-1.5 py-0">
+                    Recommended
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-snug">
+                  Adds new machines &amp; fills only <strong>blank fields</strong> on existing records. Preserves all server edits, renames, transfers &amp; departments.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleModeChange("insert_new_only")}
+                className={`text-left p-3 rounded-xl border transition-all ${
+                  mode === "insert_new_only"
+                    ? "border-blue-600 bg-blue-50/50 ring-1 ring-blue-600/30"
+                    : "border-slate-200 hover:border-slate-300 bg-white"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 mb-1">
+                  <PlusCircle className="h-3.5 w-3.5 text-blue-600" />
+                  <span className="text-xs font-semibold text-slate-900">Insert New Only</span>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-snug">
+                  Strictly adds brand-new machines not yet in the database. Existing records are left 100% untouched.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleModeChange("overwrite_existing")}
+                className={`text-left p-3 rounded-xl border transition-all ${
+                  mode === "overwrite_existing"
+                    ? "border-amber-600 bg-amber-50/50 ring-1 ring-amber-600/30"
+                    : "border-slate-200 hover:border-slate-300 bg-white"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 mb-1">
+                  <RefreshCw className="h-3.5 w-3.5 text-amber-600" />
+                  <span className="text-xs font-semibold text-slate-900">Overwrite with Trace</span>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-snug">
+                  Updates existing records from Excel (station, machine name, specs) and logs every change in movement history.
+                </p>
+              </button>
+            </div>
+          )}
+
+          {/* Dry-Run Summary Cards */}
+          {preview && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-2.5">
+                  <div className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
+                    <PlusCircle className="h-3 w-3" /> New to Add
+                  </div>
+                  <div className="text-xl font-bold text-emerald-900 mt-0.5">
+                    {preview.summary.toInsert}
+                  </div>
                 </div>
 
-                {duplicateCount > 0 && (
-                  <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={skipDuplicates}
-                      onChange={(e) => setSkipDuplicates(e.target.checked)}
-                      className="accent-dvla-green"
-                    />
-                    Skip duplicate serial numbers automatically
-                  </label>
-                )}
+                <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-2.5">
+                  <div className="text-[11px] text-blue-700 font-medium flex items-center gap-1">
+                    <Sparkles className="h-3 w-3" />{" "}
+                    {mode === "overwrite_existing" ? "To Update" : "Blank Fields to Fill"}
+                  </div>
+                  <div className="text-xl font-bold text-blue-900 mt-0.5">
+                    {mode === "overwrite_existing"
+                      ? preview.summary.toOverwrite
+                      : preview.summary.toEnrich}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-2.5">
+                  <div className="text-[11px] text-amber-700 font-medium flex items-center gap-1">
+                    <GitCompare className="h-3 w-3" /> Renamed / Moved Diffs
+                  </div>
+                  <div className="text-xl font-bold text-amber-900 mt-0.5">
+                    {preview.summary.conflicts}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                  <div className="text-[11px] text-slate-600 font-medium flex items-center gap-1">
+                    <CheckCircle2 className="h-3 w-3" /> Already Synced
+                  </div>
+                  <div className="text-xl font-bold text-slate-800 mt-0.5">
+                    {preview.summary.unchanged}
+                    {preview.summary.intraFileDuplicates > 0 && (
+                      <span className="text-[10px] font-normal text-slate-500 ml-1.5">
+                        (+{preview.summary.intraFileDuplicates} file dup)
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              <div className="max-h-60 overflow-auto border border-slate-200 rounded-lg">
-                <table className="w-full text-left text-[11px]">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0">
-                    <tr>
-                      <th className="py-2 px-2.5">Item</th>
-                      <th className="py-2 px-2.5">Category</th>
-                      <th className="py-2 px-2.5">Serial Number</th>
-                      <th className="py-2 px-2.5">Supplier</th>
-                      <th className="py-2 px-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {rows.slice(0, 100).map((r, idx) => (
-                      <tr key={idx} className={r.isDuplicate ? "bg-amber-50/70" : "bg-white"}>
-                        <td className="py-1.5 px-2.5 font-medium text-slate-800">{r.item_name}</td>
-                        <td className="py-1.5 px-2.5 text-slate-600">{r.category}</td>
-                        <td className="py-1.5 px-2.5 font-mono text-slate-700">{r.serial_number || "—"}</td>
-                        <td className="py-1.5 px-2.5 text-slate-500">{r.supplier_name}</td>
-                        <td className="py-1.5 px-2.5">
-                          {r.isDuplicate ? (
-                            <span className="text-amber-700 font-medium">{r.duplicateNote}</span>
-                          ) : (
-                            <span className="text-emerald-700">Valid</span>
-                          )}
-                        </td>
+              {/* Detail Preview Tabs */}
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("insert")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    activeTab === "insert"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  New Machines ({preview.summary.toInsert})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("enrich")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    activeTab === "enrich"
+                      ? "bg-blue-100 text-blue-800"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  Blank Fields ({preview.summary.toEnrich})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("conflicts")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    activeTab === "conflicts"
+                      ? "bg-amber-100 text-amber-800"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  Server vs Excel Conflicts ({preview.summary.conflicts})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("dups")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    activeTab === "dups"
+                      ? "bg-slate-200 text-slate-800"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  File Duplicates ({preview.summary.intraFileDuplicates})
+                </button>
+              </div>
+
+              {/* Tab Content */}
+              <div className="border border-slate-200 rounded-lg overflow-hidden max-h-60 overflow-y-auto">
+                {activeTab === "insert" && (
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-2.5 text-left font-medium">Station</th>
+                        <th className="py-2 px-2.5 text-left font-medium">Item / Spec</th>
+                        <th className="py-2 px-2.5 text-left font-medium">Serial</th>
+                        <th className="py-2 px-2.5 text-left font-medium">Machine Name</th>
+                        <th className="py-2 px-2.5 text-left font-medium">Dept</th>
+                        <th className="py-2 px-2.5 text-right font-medium">Qty</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {preview.samples.toInsert.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-6 text-center text-slate-400">
+                            No brand-new machines found — all rows already exist on the server.
+                          </td>
+                        </tr>
+                      ) : (
+                        preview.samples.toInsert.map((r, i) => (
+                          <tr key={i} className="hover:bg-slate-50/70">
+                            <td className="py-1.5 px-2.5 font-medium text-slate-800">{r.station_name}</td>
+                            <td className="py-1.5 px-2.5 text-slate-700">
+                              {r.item_name}
+                              {r.specification && (
+                                <span className="text-slate-400 ml-1">({r.specification})</span>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-2.5 font-mono text-[11px] text-slate-600">
+                              {r.serial_number || "—"}
+                            </td>
+                            <td className="py-1.5 px-2.5 font-mono text-[11px] text-slate-600">
+                              {r.machine_name || "—"}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-slate-500">{r.department || "—"}</td>
+                            <td className="py-1.5 px-2.5 text-right font-medium">{r.quantity_purchased}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                )}
+
+                {activeTab === "enrich" && (
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-2.5 text-left font-medium">Station</th>
+                        <th className="py-2 px-2.5 text-left font-medium">Existing Item</th>
+                        <th className="py-2 px-2.5 text-left font-medium">Serial / Machine</th>
+                        <th className="py-2 px-2.5 text-left font-medium">Blank Fields to Fill</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {preview.samples.toEnrich.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-6 text-center text-slate-400">
+                            No blank fields to enrich on existing server records.
+                          </td>
+                        </tr>
+                      ) : (
+                        preview.samples.toEnrich.map((e, i) => (
+                          <tr key={i} className="hover:bg-slate-50/70">
+                            <td className="py-1.5 px-2.5 font-medium text-slate-800">{e.station_name}</td>
+                            <td className="py-1.5 px-2.5 text-slate-700">{e.item_name}</td>
+                            <td className="py-1.5 px-2.5 font-mono text-[11px] text-slate-600">
+                              {e.serial_number || e.machine_name || `#${e.existingId}`}
+                            </td>
+                            <td className="py-1.5 px-2.5">
+                              <div className="flex flex-wrap gap-1">
+                                {e.fieldsToFill.map((f) => (
+                                  <Badge
+                                    key={f}
+                                    variant="outline"
+                                    className="text-[10px] bg-blue-50 text-blue-700 border-blue-200"
+                                  >
+                                    {f}
+                                  </Badge>
+                                ))}
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                )}
+
+                {activeTab === "conflicts" && (
+                  <div className="divide-y divide-slate-100">
+                    {preview.samples.conflicts.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-slate-400">
+                        No station or machine-name conflicts between Excel and Server.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="px-3 py-2 bg-amber-50/80 text-[11px] text-amber-800 flex items-center gap-1.5">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          {mode === "overwrite_existing"
+                            ? "Overwrite mode is active: these existing records will be updated to match Excel and logged in movement history."
+                            : "Server edits are PROTECTED: these machines already exist with a different name/station on the server, so your server values will be kept."}
+                        </div>
+                        {preview.samples.conflicts.map((c, i) => (
+                          <div key={i} className="p-2.5 text-xs hover:bg-slate-50/60">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-800">
+                                {c.item_name}{" "}
+                                {c.serial_number && (
+                                  <span className="font-mono text-[11px] text-slate-500">
+                                    (SN: {c.serial_number})
+                                  </span>
+                                )}
+                              </span>
+                              <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-200">
+                                Row {c.rowNumber} • Matched by {c.matchedBy.replace("_", " ")}
+                              </Badge>
+                            </div>
+                            <ul className="mt-1 space-y-0.5 text-[11px] text-slate-600">
+                              {c.differences.map((d, idx) => (
+                                <li key={idx}>• {d}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {activeTab === "dups" && (
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 text-slate-500 sticky top-0 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-2.5 text-left font-medium">Row</th>
+                        <th className="py-2 px-2.5 text-left font-medium">Station</th>
+                        <th className="py-2 px-2.5 text-left font-medium">Item</th>
+                        <th className="py-2 px-2.5 text-left font-medium">Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {preview.samples.intraFileDuplicates.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-6 text-center text-slate-400">
+                            No duplicate rows detected inside the Excel file.
+                          </td>
+                        </tr>
+                      ) : (
+                        preview.samples.intraFileDuplicates.map((d, i) => (
+                          <tr key={i} className="bg-slate-50/40">
+                            <td className="py-1.5 px-2.5 font-mono text-[11px] text-slate-500">
+                              #{d.rowNumber} (dup of #{d.duplicateOfRow})
+                            </td>
+                            <td className="py-1.5 px-2.5 text-slate-700">{d.station_name}</td>
+                            <td className="py-1.5 px-2.5 text-slate-700">{d.item_name}</td>
+                            <td className="py-1.5 px-2.5 text-amber-700 flex items-center gap-1">
+                              <CopyX className="h-3 w-3 shrink-0" /> {d.reason}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                )}
               </div>
             </div>
           )}
         </div>
 
         <DialogFooter className="pt-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)} className="text-xs">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setOpen(false)}
+            disabled={importing}
+          >
             Cancel
           </Button>
           <Button
             type="button"
-            size="sm"
-            disabled={importing || rowsToImport.length === 0}
-            onClick={handleImport}
-            className="bg-dvla-green hover:bg-dvla-green-light text-white text-xs gap-1.5"
+            onClick={handleExecuteSync}
+            disabled={importing || checking || !preview || actionableCount === 0}
+            className="bg-dvla-green hover:bg-dvla-green-dark text-white"
           >
-            {importing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Import {rowsToImport.length} Record{rowsToImport.length === 1 ? "" : "s"} to Store
+            {importing ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> Syncing...
+              </>
+            ) : (
+              <>
+                Apply Sync ({actionableCount} change{actionableCount === 1 ? "" : "s"})
+              </>
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

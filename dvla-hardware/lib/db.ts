@@ -194,6 +194,12 @@ async function ensureMysqlInitialized(): Promise<void> {
         is_active   TINYINT(1) NOT NULL DEFAULT 1,
         created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+      `CREATE TABLE IF NOT EXISTS departments (
+        id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        name        VARCHAR(150) NOT NULL UNIQUE,
+        is_active   TINYINT(1) NOT NULL DEFAULT 1,
+        created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     ];
 
     for (const stmt of schemaStatements) {
@@ -214,6 +220,26 @@ async function ensureMysqlInitialized(): Promise<void> {
     ];
     for (const alter of traceColsMysql) {
       await pool.query(alter).catch(() => {});
+    }
+    await pool.query(`ALTER TABLE hardware_items ADD COLUMN department VARCHAR(150) DEFAULT NULL`).catch(() => {});
+
+    const defaultDepartments = [
+      "IT & Systems",
+      "Driver Licensing",
+      "Vehicle Registration",
+      "Card Production",
+      "Finance & Accounts",
+      "Human Resources",
+      "Administration",
+      "Procurement & Stores",
+      "Compliance & Enforcement",
+      "Public Relations",
+      "Internal Audit",
+      "Legal",
+      "Operations",
+    ];
+    for (const dep of defaultDepartments) {
+      await pool.query(`INSERT IGNORE INTO departments (name, is_active) VALUES (?, 1)`, [dep]).catch(() => {});
     }
 
     await pool.query(
@@ -431,6 +457,7 @@ export function ensureSchema(): void {
       purchase_date        TEXT,
       received_by          TEXT,
       assigned_to          TEXT,
+      department           TEXT,
       status               TEXT NOT NULL DEFAULT 'Active' CHECK(status IN ('Active','In Store','Reserved','Faulty','Replaced','Reassigned')),
       comments             TEXT,
       created_by           INTEGER,
@@ -473,6 +500,13 @@ export function ensureSchema(): void {
       name        TEXT NOT NULL UNIQUE,
       contact     TEXT DEFAULT '',
       notes       TEXT DEFAULT '',
+      is_active   INTEGER NOT NULL DEFAULT 1,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS departments (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      name        TEXT NOT NULL UNIQUE,
       is_active   INTEGER NOT NULL DEFAULT 1,
       created_at  TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -525,6 +559,31 @@ export function ensureSchema(): void {
     } catch {
       // column already exists
     }
+  }
+  try {
+    db.exec(`ALTER TABLE hardware_items ADD COLUMN department TEXT`);
+  } catch {
+    // column already exists
+  }
+
+  const defaultDeptsSqlite = [
+    "IT & Systems",
+    "Driver Licensing",
+    "Vehicle Registration",
+    "Card Production",
+    "Finance & Accounts",
+    "Human Resources",
+    "Administration",
+    "Procurement & Stores",
+    "Compliance & Enforcement",
+    "Public Relations",
+    "Internal Audit",
+    "Legal",
+    "Operations",
+  ];
+  const insertDept = db.prepare(`INSERT OR IGNORE INTO departments (name, is_active) VALUES (?, 1)`);
+  for (const dep of defaultDeptsSqlite) {
+    insertDept.run(dep);
   }
 
   db.prepare(
