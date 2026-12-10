@@ -77,8 +77,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (department && department !== "all") {
-      where.push(`LOWER(TRIM(COALESCE(h.department, ''))) = LOWER(?)`);
-      params.push(department);
+      if (department === "__none__") {
+        where.push(`(h.department IS NULL OR TRIM(h.department) = '')`);
+      } else {
+        where.push(`LOWER(TRIM(COALESCE(h.department, ''))) = LOWER(?)`);
+        params.push(department);
+      }
     }
 
     if (status && status !== "all") {

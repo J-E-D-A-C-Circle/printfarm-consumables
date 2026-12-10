@@ -18,6 +18,10 @@ function suggestNextMachineName(lastName: string | null): string | null {
   return `${prefix}${nextNum}${suffix}`;
 }
 
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export async function GET() {
   try {
     const thresholdRow = await queryOne<{ setting_value: string }>(
@@ -34,6 +38,7 @@ export async function GET() {
       storeBalances,
       namedDevices,
       allCategories,
+      customKpiRules,
     ] = await Promise.all([
       query<{ status: string; count: number; units: number }>(`
         SELECT status, COUNT(id) AS count, COALESCE(SUM(quantity_purchased), 0) AS units
@@ -112,15 +117,31 @@ export async function GET() {
         category: string;
         machine_name: string;
         station_name: string;
+        department: string | null;
         created_at: string;
       }>(`
-        SELECT id, category, TRIM(machine_name) AS machine_name, station_name, created_at
+        SELECT id, category, TRIM(machine_name) AS machine_name, station_name, department, created_at
         FROM hardware_items
         WHERE machine_name IS NOT NULL AND TRIM(machine_name) != ''
         ORDER BY id DESC
       `),
       query<{ name: string }>(`
         SELECT name FROM hardware_categories WHERE is_active = 1 ORDER BY name ASC
+      `),
+      query<{
+        id: number;
+        label: string;
+        prefix: string;
+        suffix: string;
+        pad_length: number;
+        category: string | null;
+        station_name: string | null;
+        department: string | null;
+      }>(`
+        SELECT id, label, prefix, COALESCE(suffix, '') AS suffix,
+               COALESCE(pad_length, 0) AS pad_length, category, station_name, department
+        FROM naming_kpis
+        ORDER BY id ASC
       `),
     ]);
 
@@ -187,6 +208,63 @@ export async function GET() {
       })
       .map(({ bestSeq: _s, bestId: _i, ...rest }) => rest);
 
+    const customNamingKpis = customKpiRules.map((rule) => {
+      const pattern = new RegExp(
+        `^${escapeRegex(rule.prefix)}(\\d+)${escapeRegex(rule.suffix || "")}$`,
+        "i"
+      );
+      let lastMachineName: string | null = null;
+      let lastStationName: string | null = null;
+      let namedCount = 0;
+      let bestSeq = -1;
+      let bestId = -1;
+      let bestNumLen = Math.max(0, Number(rule.pad_length || 0));
+
+      for (const row of namedDevices) {
+        if (rule.category && row.category.toLowerCase() !== rule.category.toLowerCase()) continue;
+        if (rule.station_name && row.station_name.toLowerCase() !== rule.station_name.toLowerCase()) continue;
+        if (rule.department && (row.department || "").toLowerCase() !== rule.department.toLowerCase()) continue;
+
+        const m = row.machine_name.match(pattern);
+        if (!m) continue;
+
+        namedCount++;
+        const numStr = m[1];
+        const seq = parseInt(numStr, 10);
+        const isBetter =
+          lastMachineName === null ||
+          seq > bestSeq ||
+          (seq === bestSeq && row.id > bestId);
+
+        if (isBetter) {
+          lastMachineName = row.machine_name;
+          lastStationName = row.station_name;
+          bestSeq = seq;
+          bestId = row.id;
+          bestNumLen = Math.max(numStr.length, Number(rule.pad_length || 0));
+        }
+      }
+
+      const nextSeq = bestSeq >= 0 ? bestSeq + 1 : 1;
+      const nextNumStr =
+        bestNumLen > 0 ? String(nextSeq).padStart(bestNumLen, "0") : String(nextSeq);
+      const suggestedNextName = `${rule.prefix}${nextNumStr}${rule.suffix || ""}`;
+
+      return {
+        id: rule.id,
+        label: rule.label,
+        prefix: rule.prefix,
+        suffix: rule.suffix || "",
+        pad_length: Number(rule.pad_length || 0),
+        category: rule.category,
+        station_name: rule.station_name || lastStationName,
+        department: rule.department,
+        last_machine_name: lastMachineName,
+        suggested_next_name: suggestedNextName,
+        named_count: namedCount,
+      };
+    });
+
     const lowStockCategories = storeBalances.filter(
       (b) => Number(b.available_units || 0) <= lowStockThreshold
     );
@@ -200,6 +278,7 @@ export async function GET() {
       faulty_stations: faultyStations,
       monthly_trend: [...monthlyTrend].reverse(),
       last_machine_names: lastMachineNames,
+      custom_naming_kpis: customNamingKpis,
     });
   } catch (err) {
     console.error("GET /api/reports/analytics error:", err);

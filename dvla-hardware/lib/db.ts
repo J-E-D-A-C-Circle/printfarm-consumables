@@ -200,6 +200,18 @@ async function ensureMysqlInitialized(): Promise<void> {
         is_active   TINYINT(1) NOT NULL DEFAULT 1,
         created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+      `CREATE TABLE IF NOT EXISTS naming_kpis (
+        id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        label        VARCHAR(150) NOT NULL,
+        prefix       VARCHAR(80) NOT NULL,
+        suffix       VARCHAR(80) DEFAULT '',
+        pad_length   INT NOT NULL DEFAULT 0,
+        category     VARCHAR(100) DEFAULT NULL,
+        station_name VARCHAR(150) DEFAULT NULL,
+        department   VARCHAR(150) DEFAULT NULL,
+        created_by   INT UNSIGNED DEFAULT NULL,
+        created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     ];
 
     for (const stmt of schemaStatements) {
@@ -539,6 +551,19 @@ export function ensureSchema(): void {
 
     CREATE INDEX IF NOT EXISTS idx_hw_mov_hardware ON hardware_movements(hardware_id);
     CREATE INDEX IF NOT EXISTS idx_hw_mov_created ON hardware_movements(created_at);
+
+    CREATE TABLE IF NOT EXISTS naming_kpis (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      label        TEXT NOT NULL,
+      prefix       TEXT NOT NULL,
+      suffix       TEXT DEFAULT '',
+      pad_length   INTEGER NOT NULL DEFAULT 0,
+      category     TEXT,
+      station_name TEXT,
+      department   TEXT,
+      created_by   INTEGER,
+      created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Safe idempotent migration for user-to-user trace mapping columns on existing SQLite DBs

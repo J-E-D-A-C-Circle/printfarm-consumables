@@ -19,6 +19,8 @@ import {
   Tag,
   Copy,
   Check,
+  Trash2,
+  Sparkles,
 } from "lucide-react";
 import {
   Table,
@@ -35,6 +37,7 @@ import { useRouter } from "next/navigation";
 import { useState, useEffect, useCallback } from "react";
 import { HardwareModal, HardwareRecord } from "@/components/HardwareModal";
 import { AddStationModal } from "@/components/AddStationModal";
+import { AddNamingKpiModal } from "@/components/AddNamingKpiModal";
 import { AssetDetailDrawer } from "@/components/AssetDetailDrawer";
 import { TransferModal } from "@/components/TransferModal";
 import { HandoverReceiptData, HandoverReceiptModal } from "@/components/HandoverReceiptModal";
@@ -69,12 +72,27 @@ interface LastMachineNameItem {
   named_count: number;
 }
 
+interface CustomNamingKpiItem {
+  id: number;
+  label: string;
+  prefix: string;
+  suffix: string;
+  pad_length: number;
+  category: string | null;
+  station_name: string | null;
+  department: string | null;
+  last_machine_name: string | null;
+  suggested_next_name: string | null;
+  named_count: number;
+}
+
 interface AnalyticsPayload {
   low_stock_threshold: number;
   low_stock_categories: Array<{ category: string; available_units: number }>;
   by_status: Array<{ status: string; count: number; units: number }>;
   top_stations: Array<{ name: string; total_units: number; faulty_count: number }>;
   last_machine_names?: LastMachineNameItem[];
+  custom_naming_kpis?: CustomNamingKpiItem[];
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -177,6 +195,20 @@ export default function Dashboard() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  const handleDeleteCustomKpi = async (e: React.MouseEvent, id: number, label: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!confirm(`Remove custom naming KPI "${label}"?`)) return;
+    try {
+      const res = await fetch(`/api/naming-kpis?id=${id}`, { method: "DELETE" });
+      if (res.ok) {
+        loadDashboard();
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const totalPages = Math.max(1, Math.ceil((summary.total_records || 0) / pageSize));
   const startRow = summary.total_records === 0 ? 0 : (currentPage - 1) * pageSize + 1;
@@ -355,13 +387,133 @@ export default function Dashboard() {
                 Track naming sequence (e.g. WKS-WSxxx_DVLA, LAPTOP-xxx_DVLA)
               </span>
             </div>
-            <Link
-              href="/inventory"
-              className="text-xs font-medium text-dvla-green hover:underline flex items-center gap-1"
-            >
-              View Inventory <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            <div className="flex items-center gap-3">
+              {canManage && (
+                <AddNamingKpiModal onSuccess={loadDashboard}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2.5 text-[11px] border-dvla-green/40 text-dvla-green hover:bg-emerald-50 gap-1"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Add Naming KPI
+                  </Button>
+                </AddNamingKpiModal>
+              )}
+              <Link
+                href="/inventory"
+                className="text-xs font-medium text-dvla-green hover:underline flex items-center gap-1"
+              >
+                View Inventory <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           </div>
+
+          {analytics?.custom_naming_kpis && analytics.custom_naming_kpis.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <Sparkles className="h-3 w-3 text-dvla-gold" />
+                Special / Custom Naming Series
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {analytics.custom_naming_kpis.map((kpi) => {
+                  const copyVal = kpi.suggested_next_name || kpi.last_machine_name;
+                  const copyKey = `custom-${kpi.id}`;
+                  const isCopied = copiedKey === copyKey;
+                  const qs = new URLSearchParams();
+                  qs.set("search", kpi.prefix);
+                  if (kpi.station_name) qs.set("station", kpi.station_name);
+                  if (kpi.department) qs.set("department", kpi.department);
+                  return (
+                    <Link
+                      key={kpi.id}
+                      href={`/inventory?${qs.toString()}`}
+                      className="group"
+                    >
+                      <Card className="border-emerald-200/90 bg-emerald-50/20 shadow-none py-0 group-hover:border-dvla-green transition-colors h-full">
+                        <CardContent className="p-4 flex flex-col justify-between h-full gap-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="text-xs font-semibold text-slate-800 truncate block">
+                                {kpi.label}
+                              </span>
+                              <span className="text-[10px] font-mono text-slate-500">
+                                Pattern: {kpi.prefix}#{kpi.suffix}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] font-medium bg-white text-dvla-green border-emerald-200"
+                              >
+                                {kpi.named_count} matched
+                              </Badge>
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleDeleteCustomKpi(e, kpi.id, kpi.label)}
+                                  title="Delete custom KPI"
+                                  className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                              Last Machine Name
+                            </div>
+                            <div
+                              className="text-base font-bold font-mono text-dvla-green truncate mt-0.5"
+                              title={kpi.last_machine_name || "No matching machine yet"}
+                            >
+                              {kpi.last_machine_name || (
+                                <span className="text-xs font-sans font-normal italic text-slate-400">
+                                  No machine matched yet
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-emerald-100">
+                            <div className="min-w-0">
+                              <span className="text-[10px] text-slate-400 block">Next Suggested</span>
+                              <span className="text-xs font-mono font-semibold text-slate-800 truncate block">
+                                {kpi.suggested_next_name}
+                              </span>
+                            </div>
+
+                            {copyVal && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleCopyName(e, copyVal, copyKey)}
+                                title={`Copy ${copyVal}`}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-emerald-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 hover:text-dvla-green text-[11px] font-medium text-slate-700 shrink-0 transition-colors cursor-pointer"
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check className="h-3 w-3 text-emerald-600" />
+                                    Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" />
+                                    Copy Next
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {analytics?.last_machine_names && analytics.last_machine_names.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">

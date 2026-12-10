@@ -161,10 +161,12 @@ function InventoryContent() {
   useEffect(() => {
     const st = searchParams.get("station");
     const cat = searchParams.get("category");
+    const dept = searchParams.get("department");
     const status = searchParams.get("status");
     const q = searchParams.get("search");
     if (st !== null) setSelectedStation(st || "all");
     if (cat !== null) setSelectedCategory(cat || "all");
+    if (dept !== null) setSelectedDepartment(dept || "all");
     if (status !== null) setSelectedStatus(status || "all");
     if (q !== null) setSearchTerm(q);
     setCurrentPage(1);
@@ -549,14 +551,14 @@ function InventoryContent() {
 
         {/* Multi-Criteria Filter Bar */}
         <div className="bg-white rounded-xl border border-slate-200/80 p-4 space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3">
             {/* Global Search */}
             <div className="relative lg:col-span-2">
               <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
               <Input
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search serial no, machine name, item, item ID, recipient..."
+                placeholder="Search serial no, machine name, item, dept, recipient..."
                 className="pl-9 h-9 text-xs bg-white border-slate-200"
               />
             </div>
@@ -572,6 +574,21 @@ function InventoryContent() {
                 count: s.total_units,
               }))}
             />
+
+            {/* Department Filter */}
+            <select
+              value={selectedDepartment}
+              onChange={(e) => setSelectedDepartment(e.target.value)}
+              className="h-9 rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-dvla-green/20"
+            >
+              <option value="all">All Departments ({departments.length})</option>
+              <option value="__none__">No Department Assigned</option>
+              {departments.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
 
             {/* Dynamic Category Filter */}
             <select
@@ -625,23 +642,7 @@ function InventoryContent() {
           </div>
 
           {showAdvancedFilters && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-slate-100">
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-slate-500">Department</label>
-                <select
-                  value={selectedDepartment}
-                  onChange={(e) => setSelectedDepartment(e.target.value)}
-                  className="w-full h-9 rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-700"
-                >
-                  <option value="all">All Departments ({departments.length})</option>
-                  {departments.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-slate-500">Station Type</label>
                 <select
@@ -900,7 +901,7 @@ function InventoryContent() {
                       <td className="py-2.5 px-2 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                         {r.purchase_id || `#${r.id}`}
                       </td>
-                      <td className="py-2.5 px-2 whitespace-nowrap max-w-[140px]" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-2.5 px-2 whitespace-nowrap max-w-[160px]" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => setSelectedStation(r.station_name)}
@@ -910,6 +911,16 @@ function InventoryContent() {
                           <MapPin className="h-3 w-3 text-dvla-gold shrink-0" />
                           <span className="truncate text-dvla-green">{r.station_name}</span>
                         </button>
+                        {r.department && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDepartment(r.department || "all")}
+                            className="block text-[10px] text-slate-500 hover:text-dvla-green hover:underline truncate max-w-full mt-0.5 pl-4"
+                            title={`Filter by department: ${r.department}`}
+                          >
+                            {r.department}
+                          </button>
+                        )}
                       </td>
                       <td className="py-2.5 px-2 max-w-[230px]">
                         <div className="font-semibold text-[#181920] truncate" title={r.item_name}>
