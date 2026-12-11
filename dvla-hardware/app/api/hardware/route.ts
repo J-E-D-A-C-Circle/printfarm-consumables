@@ -172,6 +172,25 @@ export async function GET(req: NextRequest) {
   }
 }
 
+async function generateNextItemId(): Promise<string> {
+  const rows = await query<{ purchase_id: string }>(
+    `SELECT purchase_id FROM hardware_items WHERE purchase_id IS NOT NULL AND TRIM(purchase_id) != ''`
+  );
+  let maxNum = 0;
+  for (const r of rows) {
+    const m = String(r.purchase_id || "").trim().match(/^P(\d+)$/i);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  if (maxNum === 0) {
+    const cnt = await queryOne<{ c: number }>(`SELECT COUNT(id) AS c FROM hardware_items`);
+    maxNum = Number(cnt?.c || 0);
+  }
+  return `P${String(maxNum + 1).padStart(3, "0")}`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const session = await getSessionFromRequest(req);
@@ -218,7 +237,21 @@ export async function POST(req: NextRequest) {
         ? Math.max(0, Number(body.quantity_remaining))
         : Math.max(0, qtyPurchased - qtyDistributed);
 
-    const purchaseId = body.purchase_id ? String(body.purchase_id).trim() : null;
+    let purchaseId = body.purchase_id ? String(body.purchase_id).trim() : null;
+    if (!purchaseId) {
+      purchaseId = await generateNextItemId();
+    } else {
+      // Ensure auto-generated P### IDs never collide if two users submit concurrently
+      if (/^P\d+$/i.test(purchaseId)) {
+        const existingPid = await queryOne<{ id: number }>(
+          `SELECT id FROM hardware_items WHERE LOWER(TRIM(purchase_id)) = LOWER(?) LIMIT 1`,
+          [purchaseId]
+        );
+        if (existingPid) {
+          purchaseId = await generateNextItemId();
+        }
+      }
+    }
     const specification = body.specification ? String(body.specification).trim() : null;
     const serialNumber = body.serial_number ? String(body.serial_number).trim() : null;
     const machineName = body.machine_name ? String(body.machine_name).trim() : null;

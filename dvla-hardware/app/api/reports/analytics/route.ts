@@ -18,8 +18,23 @@ function suggestNextMachineName(lastName: string | null): string | null {
   return `${prefix}${nextNum}${suffix}`;
 }
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function escapeRegexWithWildcard(s: string): string {
+  // Escape regex metacharacters except `*`, which becomes a dynamic segment wildcard
+  return s
+    .split("*")
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join(".*?");
+}
+
+function buildDynamicPattern(prefix: string, suffix: string): RegExp {
+  const trimmedPrefix = prefix.trim();
+  const trimmedSuffix = (suffix || "").trim();
+  const prefixPattern = escapeRegexWithWildcard(trimmedPrefix);
+  const suffixPattern = escapeRegexWithWildcard(trimmedSuffix);
+  // If prefix does not end with a separator (-, _, /), allow an optional separator before the digits
+  const endsWithSep = /[-_/\s]$/.test(trimmedPrefix);
+  const sepGroup = endsWithSep ? "()" : "([-_/]?)";
+  return new RegExp(`^(${prefixPattern}${sepGroup})(\\d+)(${suffixPattern})$`, "i");
 }
 
 export async function GET() {
@@ -39,6 +54,7 @@ export async function GET() {
       namedDevices,
       allCategories,
       customKpiRules,
+      purchaseIdRows,
     ] = await Promise.all([
       query<{ status: string; count: number; units: number }>(`
         SELECT status, COUNT(id) AS count, COALESCE(SUM(quantity_purchased), 0) AS units
@@ -143,7 +159,22 @@ export async function GET() {
         FROM naming_kpis
         ORDER BY id ASC
       `),
+      query<{ purchase_id: string }>(`
+        SELECT purchase_id FROM hardware_items
+        WHERE purchase_id IS NOT NULL AND TRIM(purchase_id) != ''
+      `),
     ]);
+
+    // Compute next sequential consistent Item ID (e.g. P907)
+    let maxPurchaseNum = 0;
+    for (const r of purchaseIdRows) {
+      const m = String(r.purchase_id || "").trim().match(/^P(\d+)$/i);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxPurchaseNum) maxPurchaseNum = n;
+      }
+    }
+    const nextItemId = `P${String(maxPurchaseNum + 1).padStart(3, "0")}`;
 
     const byCatMap = new Map<
       string,
@@ -209,12 +240,11 @@ export async function GET() {
       .map(({ bestSeq: _s, bestId: _i, ...rest }) => rest);
 
     const customNamingKpis = customKpiRules.map((rule) => {
-      const pattern = new RegExp(
-        `^${escapeRegex(rule.prefix)}(\\d+)${escapeRegex(rule.suffix || "")}$`,
-        "i"
-      );
+      const pattern = buildDynamicPattern(rule.prefix, rule.suffix || "");
       let lastMachineName: string | null = null;
       let lastStationName: string | null = null;
+      let matchedPrefixUsed: string | null = null;
+      let matchedSuffixUsed: string | null = null;
       let namedCount = 0;
       let bestSeq = -1;
       let bestId = -1;
@@ -229,7 +259,9 @@ export async function GET() {
         if (!m) continue;
 
         namedCount++;
-        const numStr = m[1];
+        const actualPrefix = m[1];
+        const numStr = m[3];
+        const actualSuffix = m[4] || "";
         const seq = parseInt(numStr, 10);
         const isBetter =
           lastMachineName === null ||
@@ -239,6 +271,8 @@ export async function GET() {
         if (isBetter) {
           lastMachineName = row.machine_name;
           lastStationName = row.station_name;
+          matchedPrefixUsed = actualPrefix;
+          matchedSuffixUsed = actualSuffix;
           bestSeq = seq;
           bestId = row.id;
           bestNumLen = Math.max(numStr.length, Number(rule.pad_length || 0));
@@ -248,7 +282,9 @@ export async function GET() {
       const nextSeq = bestSeq >= 0 ? bestSeq + 1 : 1;
       const nextNumStr =
         bestNumLen > 0 ? String(nextSeq).padStart(bestNumLen, "0") : String(nextSeq);
-      const suggestedNextName = `${rule.prefix}${nextNumStr}${rule.suffix || ""}`;
+      const outPrefix = matchedPrefixUsed ?? rule.prefix.replace(/\*/g, "");
+      const outSuffix = matchedSuffixUsed ?? (rule.suffix || "").replace(/\*/g, "");
+      const suggestedNextName = `${outPrefix}${nextNumStr}${outSuffix}`;
 
       return {
         id: rule.id,
@@ -270,6 +306,7 @@ export async function GET() {
     );
 
     return NextResponse.json({
+      next_item_id: nextItemId,
       low_stock_threshold: lowStockThreshold,
       low_stock_categories: lowStockCategories,
       by_status: byStatus,

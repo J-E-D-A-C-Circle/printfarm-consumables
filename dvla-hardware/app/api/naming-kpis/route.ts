@@ -17,15 +17,78 @@ export interface NamingKpiRow {
   created_at: string;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const { searchParams } = new URL(req.url);
+    const includeSuggestions = searchParams.get("suggest") === "1";
+
     const rows = await query<NamingKpiRow>(
       `SELECT id, label, prefix, COALESCE(suffix, '') AS suffix,
               COALESCE(pad_length, 0) AS pad_length, category, station_name, department, created_at
        FROM naming_kpis
        ORDER BY id ASC`
     );
-    return NextResponse.json({ kpis: rows });
+
+    if (!includeSuggestions) {
+      return NextResponse.json({ kpis: rows });
+    }
+
+    // Scan existing machine names to detect special naming patterns not yet tracked
+    const existingNames = await query<{ machine_name: string; station_name: string }>(
+      `SELECT TRIM(machine_name) AS machine_name, station_name
+       FROM hardware_items
+       WHERE machine_name IS NOT NULL AND TRIM(machine_name) != ''`
+    );
+
+    const trackedPrefixes = new Set(
+      rows.map((r) => `${r.prefix.replace(/[-_]+$/, "").toLowerCase()}||${(r.suffix || "").toLowerCase()}`)
+    );
+
+    const detectedMap = new Map<
+      string,
+      {
+        prefix: string;
+        suffix: string;
+        pad_length: number;
+        count: number;
+        sample: string;
+        station_name: string;
+      }
+    >();
+
+    for (const item of existingNames) {
+      const m = item.machine_name.match(/^(.*?)(\d+)([^0-9]*)$/);
+      if (!m) continue;
+      const [, rawPrefix, numStr, rawSuffix] = m;
+      const cleanPrefix = rawPrefix.trim();
+      const cleanSuffix = rawSuffix.trim();
+      if (!cleanPrefix || cleanPrefix.length < 2) continue;
+
+      const normKey = `${cleanPrefix.replace(/[-_]+$/, "").toLowerCase()}||${cleanSuffix.toLowerCase()}`;
+      if (trackedPrefixes.has(normKey)) continue;
+
+      const prev = detectedMap.get(normKey);
+      const inferredPad = numStr.startsWith("0") && numStr.length > 1 ? numStr.length : 0;
+      if (!prev) {
+        detectedMap.set(normKey, {
+          prefix: cleanPrefix,
+          suffix: cleanSuffix,
+          pad_length: inferredPad,
+          count: 1,
+          sample: item.machine_name,
+          station_name: item.station_name,
+        });
+      } else {
+        prev.count++;
+        if (inferredPad > prev.pad_length) prev.pad_length = inferredPad;
+      }
+    }
+
+    const suggestions = Array.from(detectedMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 12);
+
+    return NextResponse.json({ kpis: rows, suggestions });
   } catch (err) {
     console.error("GET /api/naming-kpis error:", err);
     return NextResponse.json({ error: "Failed to load naming KPIs." }, { status: 500 });

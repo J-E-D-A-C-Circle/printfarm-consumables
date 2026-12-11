@@ -80,24 +80,49 @@ export function HardwareModal({
   const [addingNewStation, setAddingNewStation] = useState(false);
   const [serialConflict, setSerialConflict] = useState<string | null>(null);
   const [nextNamesByCategory, setNextNamesByCategory] = useState<Record<string, string>>({});
+  const [customNextNames, setCustomNextNames] = useState<
+    Array<{ id: number; label: string; suggested_next_name: string; station_name: string | null; category: string | null }>
+  >([]);
+  const [autoItemId, setAutoItemId] = useState<string>("");
 
   useEffect(() => {
     if (!open) return;
     fetch("/api/reports/analytics", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!d?.last_machine_names) return;
-        const map: Record<string, string> = {};
-        for (const row of d.last_machine_names as Array<{
-          category: string;
-          suggested_next_name: string | null;
-        }>) {
-          if (row.suggested_next_name) map[row.category.toLowerCase()] = row.suggested_next_name;
+        if (!d) return;
+        if (d.next_item_id) {
+          setAutoItemId(String(d.next_item_id));
+          if (!record) {
+            setForm((prev) => ({ ...prev, purchase_id: String(d.next_item_id) }));
+          }
         }
-        setNextNamesByCategory(map);
+        if (d.last_machine_names) {
+          const map: Record<string, string> = {};
+          for (const row of d.last_machine_names as Array<{
+            category: string;
+            suggested_next_name: string | null;
+          }>) {
+            if (row.suggested_next_name) map[row.category.toLowerCase()] = row.suggested_next_name;
+          }
+          setNextNamesByCategory(map);
+        }
+        if (Array.isArray(d.custom_naming_kpis)) {
+          setCustomNextNames(
+            d.custom_naming_kpis
+              .filter((k: { suggested_next_name?: string | null }) => Boolean(k.suggested_next_name))
+              .map((k: { id: number; label: string; suggested_next_name: string; station_name: string | null; category: string | null }) => ({
+                id: k.id,
+                label: k.label,
+                suggested_next_name: k.suggested_next_name,
+                station_name: k.station_name,
+                category: k.category,
+              }))
+          );
+        }
       })
       .catch(() => {});
-  }, [open]);
+  }, [open, record]);
 
   const [form, setForm] = useState({
     purchase_id: "",
@@ -376,12 +401,26 @@ export function HardwareModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs font-medium text-slate-700">Item ID</Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-medium text-slate-700">Item ID</Label>
+                  {!isEdit && (
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-dvla-green bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
+                      Auto
+                    </span>
+                  )}
+                </div>
                 <Input
                   value={form.purchase_id}
-                  onChange={(e) => updateField("purchase_id", e.target.value)}
-                  placeholder="e.g. P196 or ITM-001"
-                  className="h-9 text-xs bg-white font-mono"
+                  onChange={(e) => {
+                    if (isEdit) updateField("purchase_id", e.target.value);
+                  }}
+                  readOnly={!isEdit}
+                  placeholder={autoItemId || "Auto-generated (e.g. P907)"}
+                  className={`h-9 text-xs font-mono ${
+                    !isEdit
+                      ? "bg-slate-100 text-slate-700 border-slate-200 cursor-not-allowed"
+                      : "bg-white"
+                  }`}
                 />
               </div>
               <div className="space-y-1.5">
@@ -404,20 +443,36 @@ export function HardwareModal({
                 <Input
                   value={form.machine_name}
                   onChange={(e) => updateField("machine_name", e.target.value)}
-                  placeholder="e.g. WKS-WS580_DVLA"
+                  placeholder="e.g. WKS-WS580_DVLA or WKS-ENB-02"
                   className="h-9 text-xs bg-white font-mono"
                 />
-                {suggestedMachineName && form.machine_name !== suggestedMachineName && (
-                  <button
-                    type="button"
-                    onClick={() => updateField("machine_name", suggestedMachineName)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-dvla-green hover:underline cursor-pointer"
-                    title={`Use next sequential name: ${suggestedMachineName}`}
-                  >
-                    <Sparkles className="h-3 w-3 shrink-0" />
-                    <span>Next: <strong className="font-mono">{suggestedMachineName}</strong></span>
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  {suggestedMachineName && form.machine_name !== suggestedMachineName && (
+                    <button
+                      type="button"
+                      onClick={() => updateField("machine_name", suggestedMachineName)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-dvla-green hover:underline cursor-pointer"
+                      title={`Use next sequential name: ${suggestedMachineName}`}
+                    >
+                      <Sparkles className="h-3 w-3 shrink-0" />
+                      <span>Next: <strong className="font-mono">{suggestedMachineName}</strong></span>
+                    </button>
+                  )}
+                  {customNextNames
+                    .filter((k) => k.suggested_next_name !== form.machine_name)
+                    .slice(0, 3)
+                    .map((k) => (
+                      <button
+                        key={k.id}
+                        type="button"
+                        onClick={() => updateField("machine_name", k.suggested_next_name)}
+                        className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-dvla-green hover:bg-emerald-100 cursor-pointer"
+                        title={`${k.label}: use ${k.suggested_next_name}`}
+                      >
+                        <span className="font-mono">{k.suggested_next_name}</span>
+                      </button>
+                    ))}
+                </div>
               </div>
             </div>
 
