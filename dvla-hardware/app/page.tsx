@@ -521,19 +521,17 @@ export default function Dashboard() {
                           </div>
 
                           {(kpi.missed_count || 0) > 0 && (
-                            <div className="pt-1.5 border-t border-emerald-100/80">
+                            <div className="pt-1">
                               <button
                                 type="button"
                                 onClick={(e) => toggleMissedDropdown(e, copyKey)}
-                                className="w-full flex items-center justify-between text-[11px] font-medium text-amber-700 hover:text-amber-800 bg-amber-50/80 hover:bg-amber-100/70 border border-amber-200/80 rounded-md px-2 py-1 transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
                               >
-                                <span>
-                                  {kpi.missed_count} missed number{kpi.missed_count === 1 ? "" : "s"}
-                                </span>
+                                <span>{kpi.missed_count} missed</span>
                                 {openMissedKpis[copyKey] ? (
-                                  <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                                  <ChevronUp className="h-3 w-3 shrink-0" />
                                 ) : (
-                                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                                  <ChevronDown className="h-3 w-3 shrink-0" />
                                 )}
                               </button>
                               {openMissedKpis[copyKey] && (
@@ -542,7 +540,7 @@ export default function Dashboard() {
                                     e.preventDefault();
                                     e.stopPropagation();
                                   }}
-                                  className="mt-1.5 max-h-28 overflow-y-auto flex flex-wrap gap-1 p-1.5 rounded-md bg-white border border-amber-200/70"
+                                  className="mt-1 max-h-24 overflow-y-auto flex flex-wrap gap-1 p-1.5 rounded-md bg-white border border-slate-200"
                                 >
                                   {(kpi.missed_names || []).map((mn) => {
                                     const mKey = `${copyKey}-miss-${mn}`;
@@ -552,13 +550,13 @@ export default function Dashboard() {
                                         type="button"
                                         onClick={(e) => handleCopyName(e, mn, mKey)}
                                         title={`Click to copy ${mn}`}
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-50 hover:bg-emerald-50 text-amber-900 hover:text-dvla-green border border-amber-200/80 hover:border-emerald-300 transition-colors cursor-pointer"
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-dvla-green border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
                                       >
                                         <span>{mn}</span>
                                         {copiedKey === mKey ? (
                                           <Check className="h-2.5 w-2.5 text-emerald-600" />
                                         ) : (
-                                          <Copy className="h-2.5 w-2.5 opacity-60" />
+                                          <Copy className="h-2.5 w-2.5 opacity-50" />
                                         )}
                                       </button>
                                     );
@@ -659,19 +657,17 @@ export default function Dashboard() {
                         </div>
 
                         {(item.missed_count || 0) > 0 && (
-                          <div className="pt-1.5 border-t border-slate-100">
+                          <div className="pt-1">
                             <button
                               type="button"
                               onClick={(e) => toggleMissedDropdown(e, `cat-${item.category}`)}
-                              className="w-full flex items-center justify-between text-[11px] font-medium text-amber-700 hover:text-amber-800 bg-amber-50/80 hover:bg-amber-100/70 border border-amber-200/80 rounded-md px-2 py-1 transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
                             >
-                              <span>
-                                {item.missed_count} missed number{item.missed_count === 1 ? "" : "s"}
-                              </span>
+                              <span>{item.missed_count} missed</span>
                               {openMissedKpis[`cat-${item.category}`] ? (
-                                <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                                <ChevronUp className="h-3 w-3 shrink-0" />
                               ) : (
-                                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                                <ChevronDown className="h-3 w-3 shrink-0" />
                               )}
                             </button>
                             {openMissedKpis[`cat-${item.category}`] && (
@@ -680,7 +676,7 @@ export default function Dashboard() {
                                   e.preventDefault();
                                   e.stopPropagation();
                                 }}
-                                className="mt-1.5 max-h-28 overflow-y-auto flex flex-wrap gap-1 p-1.5 rounded-md bg-slate-50/80 border border-amber-200/70"
+                                className="mt-1 max-h-24 overflow-y-auto flex flex-wrap gap-1 p-1.5 rounded-md bg-slate-50 border border-slate-200"
                               >
                                 {(item.missed_names || []).map((mn) => {
                                   const mKey = `cat-${item.category}-miss-${mn}`;
@@ -690,13 +686,13 @@ export default function Dashboard() {
                                       type="button"
                                       onClick={(e) => handleCopyName(e, mn, mKey)}
                                       title={`Click to copy ${mn}`}
-                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-white hover:bg-emerald-50 text-amber-900 hover:text-dvla-green border border-amber-200/80 hover:border-emerald-300 transition-colors cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-white hover:bg-emerald-50 text-slate-600 hover:text-dvla-green border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
                                     >
                                       <span>{mn}</span>
                                       {copiedKey === mKey ? (
                                         <Check className="h-2.5 w-2.5 text-emerald-600" />
                                       ) : (
-                                        <Copy className="h-2.5 w-2.5 opacity-60" />
+                                        <Copy className="h-2.5 w-2.5 opacity-50" />
                                       )}
                                     </button>
                                   );

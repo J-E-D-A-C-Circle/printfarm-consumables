@@ -254,6 +254,25 @@ async function ensureMysqlInitialized(): Promise<void> {
       await pool.query(`INSERT IGNORE INTO departments (name, is_active) VALUES (?, 1)`, [dep]).catch(() => {});
     }
 
+    // Auto-correct hardware categories & dirty machine names idempotently on startup
+    const categoryFixQueries = [
+      `UPDATE hardware_items SET category = 'Laptop' WHERE category != 'Laptop' AND (LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'laptop%' OR LOWER(COALESCE(item_name, '')) LIKE '%laptop%' OR LOWER(COALESCE(item_name, '')) LIKE '%thinkbook%' OR LOWER(COALESCE(item_name, '')) LIKE '%yoga%' OR LOWER(COALESCE(item_name, '')) LIKE '%pavillion%' OR LOWER(COALESCE(item_name, '')) LIKE '%pavilion%' OR LOWER(COALESCE(item_name, '')) LIKE '%convertible%')`,
+      `UPDATE hardware_items SET category = 'Printer' WHERE category != 'Printer' AND LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'prt-%'`,
+      `UPDATE hardware_items SET category = 'UPS & Power' WHERE category != 'UPS & Power' AND LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'ups-%'`,
+      `UPDATE hardware_items SET category = 'Scanner' WHERE category != 'Scanner' AND LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'fcs-%'`,
+      `UPDATE hardware_items SET category = 'Networking' WHERE category != 'Networking' AND (LOWER(COALESCE(item_name, '')) LIKE '%tp link%' OR LOWER(COALESCE(item_name, '')) LIKE '%tp-link%' OR LOWER(COALESCE(item_name, '')) LIKE '%turbonet%' OR LOWER(COALESCE(item_name, '')) LIKE '%broadband%')`,
+      `UPDATE hardware_items SET machine_name = NULL WHERE LOWER(TRIM(COALESCE(machine_name, ''))) LIKE '###no name%'`,
+      `UPDATE hardware_items SET machine_name = 'WKS-WS508_DVLA' WHERE TRIM(COALESCE(machine_name, '')) = 'WKS_WS508_DVLA'`,
+      `UPDATE hardware_items SET machine_name = 'PRT-17_DVLA' WHERE TRIM(COALESCE(machine_name, '')) = 'PRT-17_ DVLA'`,
+      `UPDATE hardware_items SET machine_name = 'UPS-07_DVLA' WHERE category = 'UPS & Power' AND TRIM(COALESCE(machine_name, '')) = '7'`,
+      `UPDATE hardware_items SET machine_name = 'UPS-08_DVLA' WHERE category = 'UPS & Power' AND TRIM(COALESCE(machine_name, '')) = '8'`,
+      `UPDATE hardware_items SET machine_name = 'UPS-09_DVLA' WHERE category = 'UPS & Power' AND TRIM(COALESCE(machine_name, '')) = '9'`,
+      `UPDATE hardware_items SET machine_name = UPPER(TRIM(machine_name)) WHERE LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'wks-ws%_dvla' OR LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'prt-%_dvla' OR LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'ups-%_dvla' OR LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'laptop-%_dvla'`,
+    ];
+    for (const q of categoryFixQueries) {
+      await pool.query(q).catch(() => {});
+    }
+
     await pool.query(
       `INSERT IGNORE INTO stations (name, code, station_type, region, is_active) VALUES ('Central Store', 'STORE', 'Head Office', 'Headquarters', 1)`
     );
@@ -589,6 +608,29 @@ export function ensureSchema(): void {
     db.exec(`ALTER TABLE hardware_items ADD COLUMN department TEXT`);
   } catch {
     // column already exists
+  }
+
+  // Auto-correct hardware categories & dirty machine names idempotently on startup
+  const sqliteCatFixes = [
+    `UPDATE hardware_items SET category = 'Laptop' WHERE category != 'Laptop' AND (LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'laptop%' OR LOWER(COALESCE(item_name, '')) LIKE '%laptop%' OR LOWER(COALESCE(item_name, '')) LIKE '%thinkbook%' OR LOWER(COALESCE(item_name, '')) LIKE '%yoga%' OR LOWER(COALESCE(item_name, '')) LIKE '%pavillion%' OR LOWER(COALESCE(item_name, '')) LIKE '%pavilion%' OR LOWER(COALESCE(item_name, '')) LIKE '%convertible%')`,
+    `UPDATE hardware_items SET category = 'Printer' WHERE category != 'Printer' AND LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'prt-%'`,
+    `UPDATE hardware_items SET category = 'UPS & Power' WHERE category != 'UPS & Power' AND LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'ups-%'`,
+    `UPDATE hardware_items SET category = 'Scanner' WHERE category != 'Scanner' AND LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'fcs-%'`,
+    `UPDATE hardware_items SET category = 'Networking' WHERE category != 'Networking' AND (LOWER(COALESCE(item_name, '')) LIKE '%tp link%' OR LOWER(COALESCE(item_name, '')) LIKE '%tp-link%' OR LOWER(COALESCE(item_name, '')) LIKE '%turbonet%' OR LOWER(COALESCE(item_name, '')) LIKE '%broadband%')`,
+    `UPDATE hardware_items SET machine_name = NULL WHERE LOWER(TRIM(COALESCE(machine_name, ''))) LIKE '###no name%'`,
+    `UPDATE hardware_items SET machine_name = 'WKS-WS508_DVLA' WHERE TRIM(COALESCE(machine_name, '')) = 'WKS_WS508_DVLA'`,
+    `UPDATE hardware_items SET machine_name = 'PRT-17_DVLA' WHERE TRIM(COALESCE(machine_name, '')) = 'PRT-17_ DVLA'`,
+    `UPDATE hardware_items SET machine_name = 'UPS-07_DVLA' WHERE category = 'UPS & Power' AND TRIM(COALESCE(machine_name, '')) = '7'`,
+    `UPDATE hardware_items SET machine_name = 'UPS-08_DVLA' WHERE category = 'UPS & Power' AND TRIM(COALESCE(machine_name, '')) = '8'`,
+    `UPDATE hardware_items SET machine_name = 'UPS-09_DVLA' WHERE category = 'UPS & Power' AND TRIM(COALESCE(machine_name, '')) = '9'`,
+    `UPDATE hardware_items SET machine_name = UPPER(TRIM(machine_name)) WHERE LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'wks-ws%_dvla' OR LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'prt-%_dvla' OR LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'ups-%_dvla' OR LOWER(TRIM(COALESCE(machine_name, ''))) LIKE 'laptop-%_dvla'`,
+  ];
+  for (const q of sqliteCatFixes) {
+    try {
+      db.exec(q);
+    } catch {
+      // ignore
+    }
   }
 
   const defaultDeptsSqlite = [

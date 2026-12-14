@@ -198,10 +198,19 @@ export function cleanSerialNumber(val: unknown): string | null {
 export function cleanMachineName(val: unknown): string | null {
   const s = cleanText(val);
   if (!s) return null;
-  // Reject pure small numbers (e.g. "7", "8", "9") or stray punctuation
+  // Reject pure small numbers (e.g. "7", "8", "9"), "###NO NAME", or stray punctuation
   if (/^\d{1,3}$/.test(s)) return null;
+  if (/^#+.*no\s*name/i.test(s)) return null;
   if (/^[\W_]+$/.test(s)) return null;
-  return s;
+
+  // Normalize common DVLA typos & casing
+  let cleaned = s
+    .replace(/^wks_ws(\d+)/i, "WKS-WS$1")
+    .replace(/^(prt-\d+)_\s+(dvla)$/i, "$1_$2");
+  if (/^(wks-ws|laptop-|prt-|ups-|fcs-)\d+/i.test(cleaned)) {
+    cleaned = cleaned.toUpperCase();
+  }
+  return cleaned;
 }
 
 export function parseFlexibleDate(val: unknown): string | null {
@@ -287,7 +296,7 @@ export function inferCategory(
 
   const hay = `${itemName} ${specification || ""}`.toLowerCase();
 
-  if (/\b(laptop|elitebook|probook|thinkpad|macbook|notebook|latitude)\b/.test(hay)) {
+  if (/\b(laptops?|elitebook|probook|thinkpad|thinkbook|yoga|pavill?ion|convertible|macbook|notebook|latitude)\b/.test(hay)) {
     return "Laptop";
   }
   if (/\b(aio|all[-\s]?in[-\s]?one|desktop|workstation|system unit|monitor|hp proone|optiplex|pc)\b/.test(hay)) {
@@ -308,7 +317,7 @@ export function inferCategory(
   if (/\b(ups|inverter|power|stabilizer|apc|surge|battery|extension)\b/.test(hay)) {
     return "UPS & Power";
   }
-  if (/\b(router|switch|modem|starlink|mikrotik|cisco|ubiquiti|access point|wifi|wi-fi|patch panel|rack|network|lan)\b/.test(hay)) {
+  if (/\b(router|switch|modem|starlink|mikrotik|cisco|ubiquiti|access point|wifi|wi-fi|patch panel|rack|network|lan|tp[\s_-]?link|turbonet|broadband|antenna)\b/.test(hay)) {
     return "Networking";
   }
   if (/\b(cable|hdmi|vga|usb|hub|mouse|keyboard|adapter|dongle|flash|drive|ssd|hdd|ram|headset|speaker)\b/.test(hay)) {
