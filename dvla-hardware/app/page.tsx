@@ -13,6 +13,8 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   MapPin,
   PackageOpen,
   Eye,
@@ -70,6 +72,8 @@ interface LastMachineNameItem {
   suggested_next_name: string | null;
   station_name: string | null;
   named_count: number;
+  missed_count?: number;
+  missed_names?: string[];
 }
 
 interface CustomNamingKpiItem {
@@ -84,6 +88,8 @@ interface CustomNamingKpiItem {
   last_machine_name: string | null;
   suggested_next_name: string | null;
   named_count: number;
+  missed_count?: number;
+  missed_names?: string[];
 }
 
 interface AnalyticsPayload {
@@ -151,6 +157,13 @@ export default function Dashboard() {
   } | null>(null);
   const [receipt, setReceipt] = useState<HandoverReceiptData | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [openMissedKpis, setOpenMissedKpis] = useState<Record<string, boolean>>({});
+
+  const toggleMissedDropdown = (e: React.MouseEvent, key: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setOpenMissedKpis((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const handleCopyName = (e: React.MouseEvent, value: string, key: string) => {
     e.preventDefault();
@@ -506,6 +519,59 @@ export default function Dashboard() {
                               </button>
                             )}
                           </div>
+
+                          {(kpi.missed_count || 0) > 0 && (
+                            <div className="pt-1.5 border-t border-emerald-100/80">
+                              <button
+                                type="button"
+                                onClick={(e) => toggleMissedDropdown(e, copyKey)}
+                                className="w-full flex items-center justify-between text-[11px] font-medium text-amber-700 hover:text-amber-800 bg-amber-50/80 hover:bg-amber-100/70 border border-amber-200/80 rounded-md px-2 py-1 transition-colors cursor-pointer"
+                              >
+                                <span>
+                                  {kpi.missed_count} missed number{kpi.missed_count === 1 ? "" : "s"}
+                                </span>
+                                {openMissedKpis[copyKey] ? (
+                                  <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                                )}
+                              </button>
+                              {openMissedKpis[copyKey] && (
+                                <div
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                  }}
+                                  className="mt-1.5 max-h-28 overflow-y-auto flex flex-wrap gap-1 p-1.5 rounded-md bg-white border border-amber-200/70"
+                                >
+                                  {(kpi.missed_names || []).map((mn) => {
+                                    const mKey = `${copyKey}-miss-${mn}`;
+                                    return (
+                                      <button
+                                        key={mn}
+                                        type="button"
+                                        onClick={(e) => handleCopyName(e, mn, mKey)}
+                                        title={`Click to copy ${mn}`}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-50 hover:bg-emerald-50 text-amber-900 hover:text-dvla-green border border-amber-200/80 hover:border-emerald-300 transition-colors cursor-pointer"
+                                      >
+                                        <span>{mn}</span>
+                                        {copiedKey === mKey ? (
+                                          <Check className="h-2.5 w-2.5 text-emerald-600" />
+                                        ) : (
+                                          <Copy className="h-2.5 w-2.5 opacity-60" />
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                  {(kpi.missed_count || 0) > (kpi.missed_names?.length || 0) && (
+                                    <span className="text-[10px] text-slate-400 px-1">
+                                      +{(kpi.missed_count || 0) - (kpi.missed_names?.length || 0)} more
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </CardContent>
                       </Card>
                     </Link>
@@ -591,6 +657,59 @@ export default function Dashboard() {
                             </button>
                           )}
                         </div>
+
+                        {(item.missed_count || 0) > 0 && (
+                          <div className="pt-1.5 border-t border-slate-100">
+                            <button
+                              type="button"
+                              onClick={(e) => toggleMissedDropdown(e, `cat-${item.category}`)}
+                              className="w-full flex items-center justify-between text-[11px] font-medium text-amber-700 hover:text-amber-800 bg-amber-50/80 hover:bg-amber-100/70 border border-amber-200/80 rounded-md px-2 py-1 transition-colors cursor-pointer"
+                            >
+                              <span>
+                                {item.missed_count} missed number{item.missed_count === 1 ? "" : "s"}
+                              </span>
+                              {openMissedKpis[`cat-${item.category}`] ? (
+                                <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                              )}
+                            </button>
+                            {openMissedKpis[`cat-${item.category}`] && (
+                              <div
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                }}
+                                className="mt-1.5 max-h-28 overflow-y-auto flex flex-wrap gap-1 p-1.5 rounded-md bg-slate-50/80 border border-amber-200/70"
+                              >
+                                {(item.missed_names || []).map((mn) => {
+                                  const mKey = `cat-${item.category}-miss-${mn}`;
+                                  return (
+                                    <button
+                                      key={mn}
+                                      type="button"
+                                      onClick={(e) => handleCopyName(e, mn, mKey)}
+                                      title={`Click to copy ${mn}`}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-white hover:bg-emerald-50 text-amber-900 hover:text-dvla-green border border-amber-200/80 hover:border-emerald-300 transition-colors cursor-pointer"
+                                    >
+                                      <span>{mn}</span>
+                                      {copiedKey === mKey ? (
+                                        <Check className="h-2.5 w-2.5 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="h-2.5 w-2.5 opacity-60" />
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                                {(item.missed_count || 0) > (item.missed_names?.length || 0) && (
+                                  <span className="text-[10px] text-slate-400 px-1">
+                                    +{(item.missed_count || 0) - (item.missed_names?.length || 0)} more
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </CardContent>
                     </Card>
                   </Link>

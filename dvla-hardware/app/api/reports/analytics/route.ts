@@ -3,19 +3,74 @@ import { query, queryOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-function extractSequenceNumber(name: string): number {
-  const matches = name.match(/\d+/g);
-  if (!matches || matches.length === 0) return -1;
-  return parseInt(matches[matches.length - 1], 10);
+interface ParsedMachineSeq {
+  prefix: string;
+  numStr: string;
+  seq: number;
+  suffix: string;
+  seriesKey: string;
 }
 
-function suggestNextMachineName(lastName: string | null): string | null {
-  if (!lastName) return null;
-  const match = lastName.match(/^(.*?)(\d+)([^0-9]*)$/);
-  if (!match) return null;
-  const [, prefix, numStr, suffix] = match;
-  const nextNum = String(parseInt(numStr, 10) + 1).padStart(numStr.length, "0");
-  return `${prefix}${nextNum}${suffix}`;
+function parseMachineSequence(name: string): ParsedMachineSeq | null {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+
+  // Prefer digits immediately before `_DVLA` (handles year suffixes like UPS-04_DVLA-25 -> seq 4, not 25)
+  const dvlaMatch = trimmed.match(/^(.*?)(\d+)(_dvla.*)$/i);
+  if (dvlaMatch) {
+    const [, prefix, numStr, suffix] = dvlaMatch;
+    const seq = parseInt(numStr, 10);
+    // Group series like UPS-04_DVLA-25 and UPS-22_DVLA together under the same canonical `_dvla` series
+    const seriesKey = `${prefix.toLowerCase()}||_dvla`;
+    return { prefix, numStr, seq, suffix, seriesKey };
+  }
+
+  const genericMatch = trimmed.match(/^(.*?)(\d+)([^0-9]*)$/);
+  if (!genericMatch) return null;
+  const [, prefix, numStr, suffix] = genericMatch;
+  const seq = parseInt(numStr, 10);
+  const seriesKey = `${prefix.toLowerCase()}||${suffix.toLowerCase()}`;
+  return { prefix, numStr, seq, suffix, seriesKey };
+}
+
+function formatSeqName(prefix: string, seq: number, padLen: number, suffix: string): string {
+  const numStr = padLen > 0 ? String(seq).padStart(padLen, "0") : String(seq);
+  return `${prefix}${numStr}${suffix}`;
+}
+
+function computeMissedNames(
+  seqs: Set<number>,
+  prefix: string,
+  padLen: number,
+  suffix: string,
+  startFromOne: boolean
+): { missed_count: number; missed_names: string[] } {
+  if (seqs.size === 0) return { missed_count: 0, missed_names: [] };
+  let minSeq = Infinity;
+  let maxSeq = -Infinity;
+  for (const n of seqs) {
+    if (n < minSeq) minSeq = n;
+    if (n > maxSeq) maxSeq = n;
+  }
+  const rangeStart = startFromOne || minSeq <= 5 ? 1 : minSeq;
+  if (maxSeq < rangeStart) return { missed_count: 0, missed_names: [] };
+
+  // Safety guard against absurd outlier numbers (e.g. accidental 6-digit serial entered as machine name)
+  if (maxSeq - rangeStart > 5000) {
+    return { missed_count: 0, missed_names: [] };
+  }
+
+  let missedCount = 0;
+  const missedNames: string[] = [];
+  for (let n = rangeStart; n <= maxSeq; n++) {
+    if (!seqs.has(n)) {
+      missedCount++;
+      if (missedNames.length < 100) {
+        missedNames.push(formatSeqName(prefix, n, padLen, suffix));
+      }
+    }
+  }
+  return { missed_count: missedCount, missed_names: missedNames };
 }
 
 function escapeRegexWithWildcard(s: string): string {
@@ -176,68 +231,158 @@ export async function GET() {
     }
     const nextItemId = `P${String(maxPurchaseNum + 1).padStart(3, "0")}`;
 
-    const byCatMap = new Map<
+    interface SeriesBucket {
+      seriesKey: string;
+      count: number;
+      seqs: Set<number>;
+      bestSeq: number;
+      bestId: number;
+      lastMachineName: string;
+      stationName: string;
+      canonicalPrefix: string;
+      canonicalSuffix: string;
+      padLen: number;
+      isDvlaSeries: boolean;
+    }
+
+    const byCatBuckets = new Map<
       string,
       {
         category: string;
-        last_machine_name: string | null;
-        suggested_next_name: string | null;
-        station_name: string | null;
         named_count: number;
-        bestSeq: number;
-        bestId: number;
+        series: Map<string, SeriesBucket>;
+        fallbackLast: string | null;
+        fallbackStation: string | null;
       }
     >();
 
     for (const c of allCategories) {
-      byCatMap.set(c.name, {
+      byCatBuckets.set(c.name, {
         category: c.name,
-        last_machine_name: null,
-        suggested_next_name: null,
-        station_name: null,
         named_count: 0,
-        bestSeq: -1,
-        bestId: -1,
+        series: new Map(),
+        fallbackLast: null,
+        fallbackStation: null,
       });
     }
 
     for (const row of namedDevices) {
       const cat = row.category || "Other";
-      let entry = byCatMap.get(cat);
-      if (!entry) {
-        entry = {
+      let catEntry = byCatBuckets.get(cat);
+      if (!catEntry) {
+        catEntry = {
           category: cat,
-          last_machine_name: null,
-          suggested_next_name: null,
-          station_name: null,
           named_count: 0,
+          series: new Map(),
+          fallbackLast: null,
+          fallbackStation: null,
+        };
+        byCatBuckets.set(cat, catEntry);
+      }
+      catEntry.named_count++;
+      if (!catEntry.fallbackLast) {
+        catEntry.fallbackLast = row.machine_name;
+        catEntry.fallbackStation = row.station_name;
+      }
+
+      const parsed = parseMachineSequence(row.machine_name);
+      if (!parsed) continue;
+
+      let bucket = catEntry.series.get(parsed.seriesKey);
+      const isDvla = parsed.seriesKey.endsWith("||_dvla");
+      // Prefer clean `_DVLA` suffix over year-tagged `_DVLA-25` when formatting suggestions
+      const cleanSuffix = isDvla && /^_dvla$/i.test(parsed.suffix) ? parsed.suffix : parsed.suffix;
+
+      if (!bucket) {
+        bucket = {
+          seriesKey: parsed.seriesKey,
+          count: 0,
+          seqs: new Set(),
           bestSeq: -1,
           bestId: -1,
+          lastMachineName: row.machine_name,
+          stationName: row.station_name,
+          canonicalPrefix: parsed.prefix,
+          canonicalSuffix: cleanSuffix,
+          padLen: parsed.numStr.length >= 2 && parsed.numStr.startsWith("0") ? parsed.numStr.length : 0,
+          isDvlaSeries: isDvla,
         };
-        byCatMap.set(cat, entry);
+        catEntry.series.set(parsed.seriesKey, bucket);
       }
-      entry.named_count++;
-      const seq = extractSequenceNumber(row.machine_name);
+
+      bucket.count++;
+      bucket.seqs.add(parsed.seq);
+      if (parsed.numStr.length >= 2 && parsed.numStr.startsWith("0") && parsed.numStr.length > bucket.padLen) {
+        bucket.padLen = parsed.numStr.length;
+      }
+
       const isBetter =
-        entry.last_machine_name === null ||
-        seq > entry.bestSeq ||
-        (seq === entry.bestSeq && row.id > entry.bestId);
+        parsed.seq > bucket.bestSeq ||
+        (parsed.seq === bucket.bestSeq && row.id > bucket.bestId);
+
       if (isBetter) {
-        entry.last_machine_name = row.machine_name;
-        entry.suggested_next_name = suggestNextMachineName(row.machine_name);
-        entry.station_name = row.station_name;
-        entry.bestSeq = seq;
-        entry.bestId = row.id;
+        bucket.bestSeq = parsed.seq;
+        bucket.bestId = row.id;
+        bucket.lastMachineName = row.machine_name;
+        bucket.stationName = row.station_name;
+        bucket.canonicalPrefix = parsed.prefix;
+        bucket.canonicalSuffix = isDvla ? (parsed.suffix.match(/^_dvla/i)?.[0] || "_DVLA") : parsed.suffix;
       }
     }
 
-    const lastMachineNames = Array.from(byCatMap.values())
+    const lastMachineNames = Array.from(byCatBuckets.values())
+      .map((catEntry) => {
+        // Pick the dominant series in this category (prefer DVLA standard series when it has >= 2 items, otherwise largest bucket)
+        const buckets = Array.from(catEntry.series.values());
+        buckets.sort((a, b) => {
+          const aScore = a.count + (a.isDvlaSeries && a.count >= 2 ? 1000 : 0);
+          const bScore = b.count + (b.isDvlaSeries && b.count >= 2 ? 1000 : 0);
+          if (bScore !== aScore) return bScore - aScore;
+          return b.bestSeq - a.bestSeq;
+        });
+
+        const dominant = buckets[0];
+        if (!dominant) {
+          return {
+            category: catEntry.category,
+            last_machine_name: catEntry.fallbackLast,
+            suggested_next_name: null,
+            station_name: catEntry.fallbackStation,
+            named_count: catEntry.named_count,
+            missed_count: 0,
+            missed_names: [] as string[],
+          };
+        }
+
+        const nextName = formatSeqName(
+          dominant.canonicalPrefix,
+          dominant.bestSeq + 1,
+          dominant.padLen,
+          dominant.canonicalSuffix
+        );
+        const { missed_count, missed_names } = computeMissedNames(
+          dominant.seqs,
+          dominant.canonicalPrefix,
+          dominant.padLen,
+          dominant.canonicalSuffix,
+          false
+        );
+
+        return {
+          category: catEntry.category,
+          last_machine_name: dominant.lastMachineName,
+          suggested_next_name: nextName,
+          station_name: dominant.stationName,
+          named_count: catEntry.named_count,
+          missed_count,
+          missed_names,
+        };
+      })
       .sort((a, b) => {
         if (a.named_count > 0 && b.named_count === 0) return -1;
         if (a.named_count === 0 && b.named_count > 0) return 1;
         return a.category.localeCompare(b.category);
-      })
-      .map(({ bestSeq: _s, bestId: _i, ...rest }) => rest);
+      });
 
     const customNamingKpis = customKpiRules.map((rule) => {
       const pattern = buildDynamicPattern(rule.prefix, rule.suffix || "");
@@ -249,6 +394,7 @@ export async function GET() {
       let bestSeq = -1;
       let bestId = -1;
       let bestNumLen = Math.max(0, Number(rule.pad_length || 0));
+      const matchedSeqs = new Set<number>();
 
       for (const row of namedDevices) {
         if (rule.category && row.category.toLowerCase() !== rule.category.toLowerCase()) continue;
@@ -263,6 +409,8 @@ export async function GET() {
         const numStr = m[3];
         const actualSuffix = m[4] || "";
         const seq = parseInt(numStr, 10);
+        matchedSeqs.add(seq);
+
         const isBetter =
           lastMachineName === null ||
           seq > bestSeq ||
@@ -275,16 +423,25 @@ export async function GET() {
           matchedSuffixUsed = actualSuffix;
           bestSeq = seq;
           bestId = row.id;
-          bestNumLen = Math.max(numStr.length, Number(rule.pad_length || 0));
+          bestNumLen = Math.max(
+            numStr.length >= 2 && numStr.startsWith("0") ? numStr.length : 0,
+            Number(rule.pad_length || 0)
+          );
         }
       }
 
       const nextSeq = bestSeq >= 0 ? bestSeq + 1 : 1;
-      const nextNumStr =
-        bestNumLen > 0 ? String(nextSeq).padStart(bestNumLen, "0") : String(nextSeq);
       const outPrefix = matchedPrefixUsed ?? rule.prefix.replace(/\*/g, "");
       const outSuffix = matchedSuffixUsed ?? (rule.suffix || "").replace(/\*/g, "");
-      const suggestedNextName = `${outPrefix}${nextNumStr}${outSuffix}`;
+      const suggestedNextName = formatSeqName(outPrefix, nextSeq, bestNumLen, outSuffix);
+
+      const { missed_count, missed_names } = computeMissedNames(
+        matchedSeqs,
+        outPrefix,
+        bestNumLen,
+        outSuffix,
+        true
+      );
 
       return {
         id: rule.id,
@@ -298,6 +455,8 @@ export async function GET() {
         last_machine_name: lastMachineName,
         suggested_next_name: suggestedNextName,
         named_count: namedCount,
+        missed_count,
+        missed_names,
       };
     });
 
