@@ -11,17 +11,20 @@ interface ParsedMachineSeq {
   seriesKey: string;
 }
 
+function normalizePrefixKey(prefix: string): string {
+  return prefix.toLowerCase().replace(/[\s\-_/]+/g, "");
+}
+
 function parseMachineSequence(name: string): ParsedMachineSeq | null {
   const trimmed = name.trim();
   if (!trimmed) return null;
 
-  // Prefer digits immediately before `_DVLA` (handles year suffixes like UPS-04_DVLA-25 -> seq 4, not 25)
-  const dvlaMatch = trimmed.match(/^(.*?)(\d+)(_dvla.*)$/i);
+  // Prefer digits immediately before `_DVLA` (or ` DVLA`, `-DVLA`), ignoring year suffixes like UPS-04_DVLA-25
+  const dvlaMatch = trimmed.match(/^(.*?)(\d+)([\s_-]+dvla.*)$/i);
   if (dvlaMatch) {
     const [, prefix, numStr, suffix] = dvlaMatch;
     const seq = parseInt(numStr, 10);
-    // Group series like UPS-04_DVLA-25 and UPS-22_DVLA together under the same canonical `_dvla` series
-    const seriesKey = `${prefix.toLowerCase()}||_dvla`;
+    const seriesKey = `${normalizePrefixKey(prefix)}||_dvla`;
     return { prefix, numStr, seq, suffix, seriesKey };
   }
 
@@ -29,7 +32,7 @@ function parseMachineSequence(name: string): ParsedMachineSeq | null {
   if (!genericMatch) return null;
   const [, prefix, numStr, suffix] = genericMatch;
   const seq = parseInt(numStr, 10);
-  const seriesKey = `${prefix.toLowerCase()}||${suffix.toLowerCase()}`;
+  const seriesKey = `${normalizePrefixKey(prefix)}||${suffix.trim().toLowerCase()}`;
   return { prefix, numStr, seq, suffix, seriesKey };
 }
 
@@ -84,12 +87,11 @@ function escapeRegexWithWildcard(s: string): string {
 function buildDynamicPattern(prefix: string, suffix: string): RegExp {
   const trimmedPrefix = prefix.trim();
   const trimmedSuffix = (suffix || "").trim();
-  const prefixPattern = escapeRegexWithWildcard(trimmedPrefix);
+  // Allow flexible separator matching (-, _, /, space, or omitted) right before the digits
+  const basePrefix = trimmedPrefix.replace(/[-_/\s]+$/, "");
+  const prefixPattern = escapeRegexWithWildcard(basePrefix);
   const suffixPattern = escapeRegexWithWildcard(trimmedSuffix);
-  // If prefix does not end with a separator (-, _, /), allow an optional separator before the digits
-  const endsWithSep = /[-_/\s]$/.test(trimmedPrefix);
-  const sepGroup = endsWithSep ? "()" : "([-_/]?)";
-  return new RegExp(`^(${prefixPattern}${sepGroup})(\\d+)(${suffixPattern})$`, "i");
+  return new RegExp(`^(${prefixPattern}([-_/\\s]?))(\\d+)(${suffixPattern})$`, "i");
 }
 
 export async function GET() {
@@ -330,6 +332,48 @@ export async function GET() {
       }
     }
 
+    // Also build a global series index across ALL categories so machines accidentally filed
+    // under another category (e.g. LAPTOP-247_DVLA or PRT-18_DVLA under Desktop / AIO) are STILL captured!
+    const globalSeriesMap = new Map<string, SeriesBucket>();
+    for (const row of namedDevices) {
+      const parsed = parseMachineSequence(row.machine_name);
+      if (!parsed) continue;
+      const isDvla = parsed.seriesKey.endsWith("||_dvla");
+      let gBucket = globalSeriesMap.get(parsed.seriesKey);
+      if (!gBucket) {
+        gBucket = {
+          seriesKey: parsed.seriesKey,
+          count: 0,
+          seqs: new Set(),
+          bestSeq: -1,
+          bestId: -1,
+          lastMachineName: row.machine_name,
+          stationName: row.station_name,
+          canonicalPrefix: parsed.prefix,
+          canonicalSuffix: isDvla ? "_DVLA" : parsed.suffix,
+          padLen: parsed.numStr.length >= 2 && parsed.numStr.startsWith("0") ? parsed.numStr.length : 0,
+          isDvlaSeries: isDvla,
+        };
+        globalSeriesMap.set(parsed.seriesKey, gBucket);
+      }
+      gBucket.count++;
+      gBucket.seqs.add(parsed.seq);
+      if (parsed.numStr.length >= 2 && parsed.numStr.startsWith("0") && parsed.numStr.length > gBucket.padLen) {
+        gBucket.padLen = parsed.numStr.length;
+      }
+      const isBetter =
+        parsed.seq > gBucket.bestSeq ||
+        (parsed.seq === gBucket.bestSeq && row.id > gBucket.bestId);
+      if (isBetter) {
+        gBucket.bestSeq = parsed.seq;
+        gBucket.bestId = row.id;
+        gBucket.lastMachineName = row.machine_name;
+        gBucket.stationName = row.station_name;
+        gBucket.canonicalPrefix = parsed.prefix;
+        gBucket.canonicalSuffix = isDvla ? (parsed.suffix.match(/^[\s_-]+dvla/i)?.[0]?.replace(/^[\s-]+/, "_") || "_DVLA") : parsed.suffix;
+      }
+    }
+
     const lastMachineNames = Array.from(byCatBuckets.values())
       .map((catEntry) => {
         // Pick the dominant series in this category (prefer DVLA standard series when it has >= 2 items, otherwise largest bucket)
@@ -341,8 +385,8 @@ export async function GET() {
           return b.bestSeq - a.bestSeq;
         });
 
-        const dominant = buckets[0];
-        if (!dominant) {
+        const localDominant = buckets[0];
+        if (!localDominant) {
           return {
             category: catEntry.category,
             last_machine_name: catEntry.fallbackLast,
@@ -353,6 +397,9 @@ export async function GET() {
             missed_names: [] as string[],
           };
         }
+
+        // Merge with the global bucket for this dominant series so cross-category items are never missed!
+        const dominant = globalSeriesMap.get(localDominant.seriesKey) || localDominant;
 
         const nextName = formatSeqName(
           dominant.canonicalPrefix,
@@ -373,7 +420,7 @@ export async function GET() {
           last_machine_name: dominant.lastMachineName,
           suggested_next_name: nextName,
           station_name: dominant.stationName,
-          named_count: catEntry.named_count,
+          named_count: Math.max(catEntry.named_count, dominant.count),
           missed_count,
           missed_names,
         };

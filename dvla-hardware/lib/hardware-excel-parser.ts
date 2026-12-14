@@ -272,7 +272,19 @@ export function parseFlexibleDate(val: unknown): string | null {
   return null;
 }
 
-export function inferCategory(itemName: string, specification: string | null): string {
+export function inferCategory(
+  itemName: string,
+  specification: string | null,
+  machineName?: string | null
+): string {
+  const mn = (machineName || "").trim().toLowerCase();
+  if (/^laptop[\s_-]?\d+/i.test(mn)) return "Laptop";
+  if (/^prt[\s_-]?\d+/i.test(mn)) return "Printer";
+  if (/^ups[\s_-]?\d+/i.test(mn)) return "UPS & Power";
+  if (/^fcs[\s_-]?\d+/i.test(mn)) return "Scanner";
+  if (/^(dlog|sig|signotec)/i.test(mn)) return "Biometric & Capture";
+  if (/^trip\d+/i.test(mn)) return "Camera & Tripod";
+
   const hay = `${itemName} ${specification || ""}`.toLowerCase();
 
   if (/\b(laptop|elitebook|probook|thinkpad|macbook|notebook|latitude)\b/.test(hay)) {
@@ -589,7 +601,7 @@ function parseStationBlockGrid(
       station_name: currentStation,
       station_type: stationType,
       department: explicitDept || inferDepartment(specification, comments, receivedBy),
-      category: explicitCategory || inferCategory(finalItemName, specification),
+      category: explicitCategory || inferCategory(finalItemName, specification, machineName),
       item_name: finalItemName,
       specification,
       serial_number: serialNumber,
@@ -672,7 +684,7 @@ function parseFlatSheet(ws: XLSX.WorkSheet, sheetName: string): ParseWorkbookRes
       station_name: stationName,
       station_type: inferStationType(stationName),
       department: explicitDept || inferDepartment(specification, comments, receivedBy),
-      category: explicitCategory || inferCategory(itemName || "Hardware Unit", specification),
+      category: explicitCategory || inferCategory(itemName || "Hardware Unit", specification, machineName),
       item_name: itemName || specification || "Hardware Unit",
       specification,
       serial_number: serialNumber,
