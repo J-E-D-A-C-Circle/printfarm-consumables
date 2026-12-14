@@ -135,8 +135,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const session = await getSessionFromRequest(req);
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!hasMinRole(session, "Dispatch Officer")) {
-    return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
+  if (!hasMinRole(session, "Production Officer")) {
+    return NextResponse.json({ error: "Production Officer or higher required to log batches" }, { status: 403 });
   }
 
   const body = await req.json();

@@ -41,9 +41,8 @@ export default function LoginPage() {
                 name="email"
                 type="email"
                 required
-                defaultValue="admin@dvla.gov.gh"
                 className="w-full pl-10 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:border-[#004D2C] focus:ring-2 focus:ring-[#004D2C]/20 outline-none"
-                placeholder="admin@dvla.gov.gh"
+                placeholder="name@dvla.gov.gh"
               />
             </div>
           </div>
@@ -71,11 +70,6 @@ export default function LoginPage() {
           >
             {isPending ? "Signing in..." : "Sign In"}
           </button>
-
-          <div className="pt-2 text-center text-[11px] text-slate-400">
-            Default Admin: <span className="font-mono text-slate-600">admin@dvla.gov.gh</span> /{" "}
-            <span className="font-mono text-slate-600">admin123</span>
-          </div>
         </form>
       </div>
     </div>

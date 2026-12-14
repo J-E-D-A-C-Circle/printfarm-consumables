@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { UserPlus, Shield, Pencil, Check, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useCurrentUser } from "@/lib/useCurrentUser";
 
 interface UserRow {
   id: number;
@@ -23,6 +24,7 @@ const ROLES = [
 ];
 
 export default function UsersPage() {
+  const { loaded, canViewUsers, canManageUsers } = useCurrentUser();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -110,13 +112,27 @@ export default function UsersPage() {
     load();
   };
 
+  if (loaded && !canViewUsers) {
+    return (
+      <AppShell title="Users & Roles" subtitle="Manage License Card Production staff accounts">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center max-w-md mx-auto mt-8">
+          <h2 className="text-sm font-bold text-slate-900">Access Restricted</h2>
+          <p className="text-xs text-slate-500 mt-1.5">
+            You do not have permission to view or manage user accounts.
+          </p>
+        </div>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell title="Users & Roles" subtitle="Create and edit License Card Production staff accounts">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <form
-          onSubmit={handleCreate}
-          className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3 h-fit"
-        >
+        {canManageUsers && (
+          <form
+            onSubmit={handleCreate}
+            className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3 h-fit"
+          >
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <UserPlus className="w-4 h-4 text-[#004D2C]" />
             Add Staff Account
@@ -179,8 +195,9 @@ export default function UsersPage() {
             Create Account
           </button>
         </form>
+        )}
 
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className={`${canManageUsers ? "lg:col-span-2" : "lg:col-span-3"} bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden`}>
           <div className="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900 flex items-center gap-2">
             <Shield className="w-4 h-4 text-[#004D2C]" />
             Registered Accounts ({users.length})
@@ -275,8 +292,9 @@ export default function UsersPage() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => toggleActive(u)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
+                            onClick={() => canManageUsers && toggleActive(u)}
+                            disabled={!canManageUsers}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${canManageUsers ? "cursor-pointer" : "cursor-default"} ${
                               u.is_active
                                 ? "bg-emerald-100 text-emerald-800"
                                 : "bg-slate-200 text-slate-600"
@@ -309,7 +327,7 @@ export default function UsersPage() {
                               <X className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                        ) : (
+                        ) : canManageUsers ? (
                           <button
                             type="button"
                             onClick={() => {
@@ -326,6 +344,8 @@ export default function UsersPage() {
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Read-only</span>
                         )}
                       </td>
                     </tr>

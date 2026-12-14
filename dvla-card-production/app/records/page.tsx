@@ -21,6 +21,7 @@ import { RecordModal, type ProductionRecordInput } from "@/components/production
 import { ImportExcelModal } from "@/components/production/ImportExcelModal";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { SERVICE_TYPES } from "@/lib/constants";
+import { useCurrentUser } from "@/lib/useCurrentUser";
 
 interface RecordItem {
   id: number;
@@ -43,6 +44,7 @@ interface RecordItem {
 }
 
 function RecordsContent() {
+  const { canRecordPickup, canCreateOrImport, canDeleteRecord, isDispatchOnly } = useCurrentUser();
   const searchParams = useSearchParams();
   const initialStation = searchParams.get("station") || "ALL";
   const initialView = searchParams.get("view") === "flat" ? "flat" : "station";
@@ -265,7 +267,7 @@ function RecordsContent() {
                   {r.pickup_date || ""}
                 </div>
               </div>
-            ) : (
+            ) : canRecordPickup ? (
               <button
                 type="button"
                 onClick={() => openEdit(r)}
@@ -273,29 +275,37 @@ function RecordsContent() {
               >
                 <Truck className="w-3 h-3" /> Record Pickup
               </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700">
+                Pending Pickup
+              </span>
             )}
           </td>
           <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">{r.recorded_by || "—"}</td>
-          <td className="px-3 py-2.5 whitespace-nowrap text-right">
-            <div className="inline-flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => openEdit(r)}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-[#004D2C] hover:bg-emerald-50"
-                title="Edit batch"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDelete(r.id)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                title="Delete batch"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </td>
+          {canRecordPickup && (
+            <td className="px-3 py-2.5 whitespace-nowrap text-right">
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => openEdit(r)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-[#004D2C] hover:bg-emerald-50"
+                  title={isDispatchOnly ? "Update pickup details" : "Edit batch"}
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                </button>
+                {canDeleteRecord && (
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(r.id)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                    title="Delete batch"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </td>
+          )}
         </tr>
       );
     });
@@ -316,7 +326,7 @@ function RecordsContent() {
         <th className="px-3 py-2.5">Comments</th>
         <th className="px-3 py-2.5">Pick Up</th>
         <th className="px-3 py-2.5">Recorded By</th>
-        <th className="px-3 py-2.5 text-right">Actions</th>
+        {canRecordPickup && <th className="px-3 py-2.5 text-right">Actions</th>}
       </tr>
     </thead>
   );
@@ -327,14 +337,16 @@ function RecordsContent() {
       subtitle="Unified DATES & STATIONS sheets arranged by DVLA station with totals and pagination"
       actions={
         <>
-          <button
-            type="button"
-            onClick={() => setShowImport(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Import Excel</span>
-          </button>
+          {canCreateOrImport && (
+            <button
+              type="button"
+              onClick={() => setShowImport(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Import Excel</span>
+            </button>
+          )}
           <a
             href={`/api/reports/export?${exportQuery.toString()}`}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#004D2C] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-xl"
@@ -342,17 +354,19 @@ function RecordsContent() {
             <Download className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Export Arranged</span>
           </a>
-          <button
-            type="button"
-            onClick={() => {
-              setEditRecord(null);
-              setShowModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#004D2C] hover:bg-[#006B3F] rounded-xl"
-          >
-            <Plus className="w-4 h-4" />
-            Log Batch
-          </button>
+          {canCreateOrImport && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditRecord(null);
+                setShowModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#004D2C] hover:bg-[#006B3F] rounded-xl"
+            >
+              <Plus className="w-4 h-4" />
+              Log Batch
+            </button>
+          )}
         </>
       }
     >
@@ -375,11 +389,10 @@ function RecordsContent() {
               <button
                 type="button"
                 onClick={() => setViewMode("station")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  viewMode === "station"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${viewMode === "station"
                     ? "bg-[#004D2C] text-white shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
-                }`}
+                  }`}
               >
                 <Layers className="w-3.5 h-3.5" />
                 Arranged by Station
@@ -387,11 +400,10 @@ function RecordsContent() {
               <button
                 type="button"
                 onClick={() => setViewMode("flat")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  viewMode === "flat"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${viewMode === "flat"
                     ? "bg-[#004D2C] text-white shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
-                }`}
+                  }`}
               >
                 <List className="w-3.5 h-3.5" />
                 All Records
@@ -572,7 +584,7 @@ function RecordsContent() {
                           <td className="px-3 py-3 text-right">{sumPrep.toLocaleString()}</td>
                           <td className="px-3 py-3 text-right text-emerald-800">{sumConf.toLocaleString()}</td>
                           <td className="px-3 py-3 text-right text-rose-700">{sumNc.toLocaleString()}</td>
-                          <td colSpan={5} className="px-3 py-3 text-right text-[11px] text-slate-600 font-semibold">
+                          <td colSpan={canRecordPickup ? 5 : 4} className="px-3 py-3 text-right text-[11px] text-slate-600 font-semibold">
                             Yield: {sumPrep > 0 ? ((sumConf / sumPrep) * 100).toFixed(1) : "100.0"}% · Picked Up: {pickedCount}/{list.length}
                           </td>
                         </tr>
@@ -613,7 +625,7 @@ function RecordsContent() {
                     <td className="px-3 py-2.5 text-right">{flatPageSums.prep.toLocaleString()}</td>
                     <td className="px-3 py-2.5 text-right text-emerald-700">{flatPageSums.conf.toLocaleString()}</td>
                     <td className="px-3 py-2.5 text-right text-rose-600">{flatPageSums.nc.toLocaleString()}</td>
-                    <td colSpan={5} />
+                    <td colSpan={canRecordPickup ? 5 : 4} />
                   </tr>
                   <tr className="bg-emerald-50/80 text-[#004D2C]">
                     <td colSpan={5} className="px-3 py-3 uppercase tracking-wider">
@@ -623,7 +635,7 @@ function RecordsContent() {
                     <td className="px-3 py-3 text-right">{Number(totals.total_prepared).toLocaleString()}</td>
                     <td className="px-3 py-3 text-right text-emerald-800">{Number(totals.total_confirmed).toLocaleString()}</td>
                     <td className="px-3 py-3 text-right text-rose-700">{Number(totals.total_non_conforming).toLocaleString()}</td>
-                    <td colSpan={5} />
+                    <td colSpan={canRecordPickup ? 5 : 4} />
                   </tr>
                 </tfoot>
               </table>

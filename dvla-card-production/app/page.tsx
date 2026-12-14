@@ -22,6 +22,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { RecordModal } from "@/components/production/RecordModal";
 import { ImportExcelModal } from "@/components/production/ImportExcelModal";
 import { PaginationBar } from "@/components/ui/PaginationBar";
+import { useCurrentUser } from "@/lib/useCurrentUser";
 
 interface DashboardData {
   kpi: {
@@ -69,6 +70,7 @@ interface DashboardData {
 }
 
 export default function DashboardPage() {
+  const { canCreateOrImport } = useCurrentUser();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
@@ -140,14 +142,16 @@ export default function DashboardPage() {
       subtitle="DVLA National Driver's License Card Production & Dispatch Overview"
       actions={
         <>
-          <button
-            type="button"
-            onClick={() => setShowImport(true)}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Import Excel
-          </button>
+          {canCreateOrImport && (
+            <button
+              type="button"
+              onClick={() => setShowImport(true)}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import Excel
+            </button>
+          )}
           <a
             href="/api/reports/export"
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#004D2C] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-xl"
@@ -155,14 +159,16 @@ export default function DashboardPage() {
             <Download className="w-3.5 h-3.5" />
             Arranged Excel
           </a>
-          <button
-            type="button"
-            onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#004D2C] hover:bg-[#006B3F] rounded-xl shadow-xs"
-          >
-            <Plus className="w-4 h-4" />
-            Log Batch
-          </button>
+          {canCreateOrImport && (
+            <button
+              type="button"
+              onClick={() => setShowAdd(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#004D2C] hover:bg-[#006B3F] rounded-xl shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              Log Batch
+            </button>
+          )}
         </>
       }
     >

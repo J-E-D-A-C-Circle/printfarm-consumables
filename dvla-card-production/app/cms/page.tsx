@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { PaginationBar } from "@/components/ui/PaginationBar";
+import { useCurrentUser } from "@/lib/useCurrentUser";
 
 interface CmsStation {
   station_name: string;
@@ -38,6 +39,7 @@ interface CmsOfficer {
 }
 
 export default function CmsPage() {
+  const { loaded, canManageCms } = useCurrentUser();
   const [tab, setTab] = useState<"stations" | "services" | "officers" | "settings">("stations");
   const [stations, setStations] = useState<CmsStation[]>([]);
   const [serviceTypes, setServiceTypes] = useState<CmsServiceType[]>([]);
@@ -126,6 +128,22 @@ export default function CmsPage() {
       ),
     [stations]
   );
+
+  if (loaded && !canManageCms) {
+    return (
+      <AppShell
+        title="Production CMS & Station Management"
+        subtitle="Edit stations, service types, production officers, and system settings"
+      >
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center max-w-md mx-auto mt-8">
+          <h2 className="text-sm font-bold text-slate-900">Access Restricted</h2>
+          <p className="text-xs text-slate-500 mt-1.5">
+            Only Production Supervisors and Administrators can manage CMS stations, service types, and settings.
+          </p>
+        </div>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell

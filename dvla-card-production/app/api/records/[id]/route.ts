@@ -37,22 +37,34 @@ export async function PATCH(
 
   const body = await req.json();
   const cur = existing[0];
+  const isDispatchOnly = session.role === "Dispatch Officer";
 
-  const stationName = body.station_name ? normalizeStationName(body.station_name) : String(cur.station_name);
-  const serviceType = body.service_type ? normalizeServiceType(body.service_type) : String(cur.service_type);
-  const dateRange = body.date_range !== undefined ? String(body.date_range).trim() : String(cur.date_range || "");
-  const cardsExported = body.cards_exported !== undefined ? parseCardCount(body.cards_exported) : Number(cur.cards_exported || 0);
-  const preparedRecords = body.prepared_records !== undefined ? parseCardCount(body.prepared_records) : Number(cur.prepared_records || 0);
-  const confirmedPrints = body.confirmed_prints !== undefined ? parseCardCount(body.confirmed_prints) : Number(cur.confirmed_prints || 0);
-  const nonConforming = body.non_conforming_cards !== undefined ? parseCardCount(body.non_conforming_cards) : Number(cur.non_conforming_cards || 0);
-  const officer = body.production_officer !== undefined ? normalizeOfficerName(body.production_officer) : String(cur.production_officer || "");
+  // Dispatch Officers can ONLY update dispatch/pickup details & comments — never production counts or batch metadata
+  const stationName =
+    !isDispatchOnly && body.station_name ? normalizeStationName(body.station_name) : String(cur.station_name);
+  const serviceType =
+    !isDispatchOnly && body.service_type ? normalizeServiceType(body.service_type) : String(cur.service_type);
+  const dateRange =
+    !isDispatchOnly && body.date_range !== undefined ? String(body.date_range).trim() : String(cur.date_range || "");
+  const cardsExported =
+    !isDispatchOnly && body.cards_exported !== undefined ? parseCardCount(body.cards_exported) : Number(cur.cards_exported || 0);
+  const preparedRecords =
+    !isDispatchOnly && body.prepared_records !== undefined ? parseCardCount(body.prepared_records) : Number(cur.prepared_records || 0);
+  const confirmedPrints =
+    !isDispatchOnly && body.confirmed_prints !== undefined ? parseCardCount(body.confirmed_prints) : Number(cur.confirmed_prints || 0);
+  const nonConforming =
+    !isDispatchOnly && body.non_conforming_cards !== undefined ? parseCardCount(body.non_conforming_cards) : Number(cur.non_conforming_cards || 0);
+  const officer =
+    !isDispatchOnly && body.production_officer !== undefined ? normalizeOfficerName(body.production_officer) : String(cur.production_officer || "");
   const comment = body.comment !== undefined ? String(body.comment).trim() : String(cur.comment || "");
   const extraComments = body.extra_comments !== undefined ? String(body.extra_comments).trim() : String(cur.extra_comments || "");
   const pickupName = body.pickup_name !== undefined ? String(body.pickup_name).trim() : String(cur.pickup_name || "");
   const pickupNumber = body.pickup_number !== undefined ? String(body.pickup_number).trim() : String(cur.pickup_number || "");
   const pickupDate = body.pickup_date !== undefined ? (String(body.pickup_date).trim() || null) : (cur.pickup_date as string | null);
-  const dateBrought = body.date_brought !== undefined ? (String(body.date_brought).trim() || null) : (cur.date_brought as string | null);
-  const recordedBy = body.recorded_by !== undefined ? String(body.recorded_by).trim() : String(cur.recorded_by || "");
+  const dateBrought =
+    !isDispatchOnly && body.date_brought !== undefined ? (String(body.date_brought).trim() || null) : (cur.date_brought as string | null);
+  const recordedBy =
+    !isDispatchOnly && body.recorded_by !== undefined ? String(body.recorded_by).trim() : String(cur.recorded_by || "");
 
   await execute(
     `UPDATE production_records
